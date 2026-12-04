@@ -10,3 +10,16 @@ __pycache__/
 
 # Wi-Fi 입력 도우미 산출물
 .wifi-ssid-choice
+
+# Wi-Fi 입력 도우미 산출물
+.wifi-entry
+.wifi-prompt.applescript
+
+# 외부 도구가 만든 산출물 (내가 커밋하지 않는다)
+node_modules/
+package.json
+package-lock.json
+public/
+rust/
+src/
+target/

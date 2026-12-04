@@ -1,6 +1,6 @@
 #!/bin/bash
-# 더블클릭 실행용. 터미널에서 열리고 팝업이 뜬다.
+# 더블클릭 실행용 (Finder). 팝업에서 SSID/비밀번호를 입력하면 secrets.yaml 을 만든다.
 cd "$(dirname "$0")" || exit 1
-bash tools/wifi-setup.sh
+bash tools/wifi-popup.sh
 echo
-read -n 1 -s -r -p "완료. 아무 키나 누르면 창이 닫힙니다."
+echo "이 창은 결과를 보여주기 위해 남겨 둡니다. 닫아도 됩니다."

@@ -108,6 +108,9 @@ run_osa() {
 }
 
 CUR_SSID=$(/usr/sbin/networksetup -getairportnetwork en0 2>/dev/null | sed -E 's/^Current Wi-Fi Network: //' | head -1)
+case "$CUR_SSID" in You\ are\ not*) CUR_SSID="" ;; esac
+# tools/ssid-choose.sh 로 이미 고른 SSID 가 있으면 그것을 기본값으로 쓴다.
+[ -z "$CUR_SSID" ] && [ -s "$HERE/.wifi-ssid-choice" ] && CUR_SSID=$(head -1 "$HERE/.wifi-ssid-choice")
 case "$CUR_SSID" in
   You\ are\ not*) CUR_SSID="" ;;
 esac
