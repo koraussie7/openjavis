@@ -16,7 +16,11 @@
 | ESPHome 설정 | 🚧 `esp32/waveshare-audio.yaml` — 원본 초안 오류 4건 수정 | `docs/board-notes.md` |
 | 컴파일 | ✅ **110 서버에서 ESPHome 2026.11.2 로 성공** (`firmware.bin` 957 KB, RAM 37.7%, Flash 11.8%) | `docs/build-110.md` |
 | 플래시 | ❌ 아직 안 함 | 보드는 맥북에 연결돼 있음 → `docs/build-110.md` 의 "덜어 오기" |
-| 마이크(ES7210) | 🚧 설정 추가, 실측 미완 | 첫 빌드에서 확정 |
+| 플래시 | ✅ **2026-12-04 USB 플래시 성공** | `docs/flash-2026-12-04.md` |
+| I2C 칩 인식 | ✅ ES8311(0x18) / TCA9555(0x20) / ES7210(0x40) | 부팅 로그 `bus scan` |
+| PSRAM | ✅ 8192 KB (octal, 80 MHz) | 부팅 로그 |
+| 마이크(ES7210) | ✅ 초기화 완료(16kHz/16bit/gain 30dB×4) — **음성 인식은 아직** | 부팅 로그 |
+| Wi-Fi | ❌ 자격증명 필요 | `secrets.yaml` 없음 |
 
 ## 컴파일 위치: 110 서버 (Intel Mac 에서는 불가)
 
