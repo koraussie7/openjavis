@@ -14,8 +14,30 @@
 | 펌웨어 백업 | ✅ `~/esp-backups/waveshare-audio-original-16MB.bin` (16,777,216 B) | 파일 크기 확인 |
 | 보드의 기존 펌웨어 | **xiaozhi** — 시리얼에서 `Project name: xiaozhi` 확인 | `/dev/cu.usbmodem14201` 로그 |
 | ESPHome 설정 | 🚧 `esp32/waveshare-audio.yaml` — 원본 초안 오류 4건 수정 | `docs/board-notes.md` |
-| 빌드/플래시 | ❌ 아직 안 함 | ESPHome 2026.10.2 → 2026.11.x 업그레이드 필요 |
+| 빌드/플래시 | ❌ 아직 안 함 | 아래 "ESPHome 업그레이드 막힘" 참고 |
 | 마이크(ES7210) | 🚧 설정 추가, 실측 미완 | 첫 빌드에서 확정 |
+
+## ESPHome 업그레이드 막힘 (Intel Mac)
+
+설치된 ESPHome 은 **2026.10.2**, 설정은 `min_version: 2026.11.0` 이라 지금은 빌드가 거부된다.
+업그레이드는 실패했다:
+
+```
+ERROR: Could not find a version that satisfies the requirement cryptography==50.0.2
+       (from versions: ..., 48.0.1)
+```
+
+ESPHome 2026.11.2 가 `cryptography==50.0.2` 를 요구하는데, 이 **Intel(x86_64) 맥에는
+50.x 바이너리 휠이 없고**, 소스 빌드(openssl 링크)도 끝까지 못 간다.
+ESPHome 자체도 경고한다: *"Support for Intel Macs will end in ESPHome 2027.6.0"*.
+
+선택지:
+
+1. **다른 머신에서 컴파일** — Apple Silicon 맥 / Linux(IBM 110 서버 등)에서 `esphome run`.
+   설정 파일은 하드웨어 독립적이므로 그대로 쓴다(현재 이 파일이 `esphome config` 를 **2026.10.2 로 통과**함을 확인).
+2. **min_version 낮추기** — 2026.10.x 에서 컴파일. 단 2026.11 에서 바뀐 컴포넌트가 있으면
+   깨질 수 있으므로 그때 `min_version`/API 를 맞춘다.
+3. Intel Mac 에서 소스 빌드 강행 — openssl 헤더 설치 등 수작업 필요. 권장하지 않음.
 
 ## 왜 이 저장소가 따로 있는가
 

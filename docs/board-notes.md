@@ -12,6 +12,7 @@
 | 기존 펌웨어 | **xiaozhi** — `I (102) app_init: Project name: xiaozhi` | 115200 baud 로 포트 읽기 |
 | 원본 백업 | `~/esp-backups/waveshare-audio-original-16MB.bin`, **16,777,216 바이트** | `stat -f%z` |
 | ESPHome | `2026.10.2` / PyPI 최신 **2026.11.2** | `esphome version`, pypi.org |
+| 업그레이드 가능? | ❌ **Intel Mac 불가** — `cryptography==50.0.2` 휠 없음(최신 48.0.1) | `pip install --only-binary=:all: esphome==2026.11.2` |
 | 칩 I2C 스캔 결과 | **미측정** (플래시 후 `i2c: scan: true` 로그에서 확인 예정) | — |
 
 > 주의: 이 맥북에서는 `system_profiler SPUSBDataType` 이 아무것도 출력하지 않는다(이상 동작).
