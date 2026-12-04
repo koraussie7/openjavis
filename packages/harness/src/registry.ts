@@ -138,6 +138,14 @@ export const BUILTIN_PROVIDERS: BuiltinProvider[] = [
     catalogId: "cerebras",
   },
   {
+    id: "omniroute",
+    name: "OmniRoute (local)",
+    protocol: "openai-chat",
+    baseURL: "http://127.0.0.1:20128/v1",
+    keyless: true,
+    envKeys: ["OMNIROUTE_BASE_URL"],
+  },
+  {
     // No /models endpoint — snapshot is the picker's only source.
     id: "perplexity",
     name: "Perplexity",
