@@ -21,6 +21,7 @@
 | PSRAM | ✅ 8192 KB (octal, 80 MHz) | 부팅 로그 |
 | 마이크(ES7210) | ✅ 초기화 완료(16kHz/16bit/gain 30dB×4) — **음성 인식은 아직** | 부팅 로그 |
 | Wi-Fi | ❌ 자격증명 필요 | `tools/wifi-setup.sh` 팝업으로 입력 (`secrets.yaml`, 600) |
+| **laya 통합** | ⚠️ **문법만 통과 / 실행 미검증** — import 2건·ESM 1건 결함 | `src/routes/layabridge.js`, `src/index.js`, `laya_bridge.py` |
 
 ## 컴파일 위치: 110 서버 (Intel Mac 에서는 불가)
 
