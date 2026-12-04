@@ -20,7 +20,7 @@
 | I2C 칩 인식 | ✅ ES8311(0x18) / TCA9555(0x20) / ES7210(0x40) | 부팅 로그 `bus scan` |
 | PSRAM | ✅ 8192 KB (octal, 80 MHz) | 부팅 로그 |
 | 마이크(ES7210) | ✅ 초기화 완료(16kHz/16bit/gain 30dB×4) — **음성 인식은 아직** | 부팅 로그 |
-| Wi-Fi | ❌ 자격증명 필요 | `secrets.yaml` 없음 |
+| Wi-Fi | ❌ 자격증명 필요 | `tools/wifi-setup.sh` 팝업으로 입력 (`secrets.yaml`, 600) |
 
 ## 컴파일 위치: 110 서버 (Intel Mac 에서는 불가)
 
@@ -59,7 +59,11 @@ ESPHome 자체도 경고한다: *"Support for Intel Macs will end in ESPHome 202
 ## 빠른 시작
 
 ```bash
-# 1) ESPHome 2026.11.x (설정의 min_version 과 맞아야 한다)
+# 0) Wi-Fi 자격증명 — 팝업 2단계로 입력 (비밀번호는 터미널에 출력되지 않는다)
+bash tools/wifi-setup.sh          # esp32/secrets.yaml 생성(600)
+bash tools/wifi-setup.sh --list   # 기억하는 SSID 목록만 보기
+
+# 1) ESPHome 2026.11.x (컴파일은 110 서버 — docs/build-110.md)
 ~/.esphome-venv/bin/pip install -U esphome
 
 # 2) 자격증명
