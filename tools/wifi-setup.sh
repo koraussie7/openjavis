@@ -80,6 +80,17 @@ case "${1:-}" in
     ;;
 esac
 
+# 팝업을 띄울 수 있는 세션인지 먼저 확인한다.
+#   터미널/에이전트 세션에서 osascript 가 GUI 세션에 닿지 못하면 창이 뜨지 않고
+#   "실행 중…" 에서 멈춘 것처럼 보인다. 그 경우 실행 방법을 알려준다.
+if ! /usr/bin/pgrep -x Finder >/dev/null 2>&1; then
+  echo "! GUI 세션(Finder)이 없어 팝업을 띄울 수 없습니다."
+  echo "  macOS 화면 세션에서 다음 중 하나를 실행하세요:"
+  echo "    open ~/openjavis/\"Wi-Fi 설정.command\"     # 더블클릭과 동일"
+  echo "    bash ~/openjavis/tools/wifi-setup.sh"
+  exit 2
+fi
+
 if [ ! -x "$OSA" ]; then
   echo "! macOS 가 아닙니다. esp32/secrets.example.yaml 을 복사해 직접 채우세요."
   exit 1
@@ -88,13 +99,21 @@ fi
 # 팝업이 다른 창 뒤에 숨지 않도록 현재 앱을 앞으로 (실패해도 무시)
 "$OSA" -e 'tell application "System Events" to set frontmost of first process whose frontmost is true to true' >/dev/null 2>&1 || true
 
+# osascript 를 타임아웃과 함께 실행 (창을 그냥 닫거나 방치하면 종료)
+run_osa() {
+  local secs="${OSA_TIMEOUT:-180}"
+  if command -v gtimeout >/dev/null 2>&1; then gtimeout "$secs" "$OSA"
+  elif command -v timeout  >/dev/null 2>&1; then timeout "$secs" "$OSA"
+  else "$OSA"; fi
+}
+
 CUR_SSID=$(/usr/sbin/networksetup -getairportnetwork en0 2>/dev/null | sed -E 's/^Current Wi-Fi Network: //' | head -1)
 case "$CUR_SSID" in
   You\ are\ not*) CUR_SSID="" ;;
 esac
 
 # ── 1. SSID ──────────────────────────────────────────────────────────────────
-SSID=$("$OSA" <<APPLESCRIPT
+SSID=$(run_osa <<APPLESCRIPT
 try
   set ans to text returned of (display dialog "ESP32 보드가 접속할 Wi-Fi 이름(SSID)을 입력하세요." & return & return & "현재 맥북: $(as_escape "${CUR_SSID:-알 수 없음}")" default answer "$(as_escape "$CUR_SSID")" with title "OpenJavis — Wi-Fi 설정 (1/2)" buttons {"취소", "다음"} default button "다음" with icon note)
   return ans
@@ -115,7 +134,7 @@ fi
 PW_FILE=$(mktemp -t oj-pw.XXXXXX)
 trap 'rm -f "$PW_FILE"' EXIT
 
-if ! "$OSA" <<APPLESCRIPT > "$PW_FILE" 2>/dev/null
+if ! run_osa <<APPLESCRIPT > "$PW_FILE" 2>/dev/null
 try
   set ans to text returned of (display dialog "$(as_escape "$SSID") 의 비밀번호를 입력하세요." & return & return & "비밀번호는 이 맥북의 esp32/secrets.yaml 에만 저장되고, 터미널·대화 기록에는 남지 않습니다." default answer "" with hidden answer with title "OpenJavis — Wi-Fi 설정 (2/2)" buttons {"취소", "저장"} default button "저장" with icon caution)
   return ans
