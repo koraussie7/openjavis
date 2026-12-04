@@ -14,8 +14,15 @@
 | 펌웨어 백업 | ✅ `~/esp-backups/waveshare-audio-original-16MB.bin` (16,777,216 B) | 파일 크기 확인 |
 | 보드의 기존 펌웨어 | **xiaozhi** — 시리얼에서 `Project name: xiaozhi` 확인 | `/dev/cu.usbmodem14201` 로그 |
 | ESPHome 설정 | 🚧 `esp32/waveshare-audio.yaml` — 원본 초안 오류 4건 수정 | `docs/board-notes.md` |
-| 빌드/플래시 | ❌ 아직 안 함 | 아래 "ESPHome 업그레이드 막힘" 참고 |
+| 컴파일 | ✅ **110 서버에서 ESPHome 2026.11.2 로 성공** (`firmware.bin` 957 KB, RAM 37.7%, Flash 11.8%) | `docs/build-110.md` |
+| 플래시 | ❌ 아직 안 함 | 보드는 맥북에 연결돼 있음 → `docs/build-110.md` 의 "덜어 오기" |
 | 마이크(ES7210) | 🚧 설정 추가, 실측 미완 | 첫 빌드에서 확정 |
+
+## 컴파일 위치: 110 서버 (Intel Mac 에서는 불가)
+
+**빌드는 110 리눅스 서버에서 한다.** 이 맥북은 Intel x86_64 라 ESPHome 2026.11 의
+의존성(`cryptography==50.0.2`)을 설치할 수 없다. 110 서버에서 실제로 컴파일해
+성공했다 — 절차·결과·파일 꺼내는 법은 [`docs/build-110.md`](docs/build-110.md).
 
 ## ESPHome 업그레이드 막힘 (Intel Mac)
 
