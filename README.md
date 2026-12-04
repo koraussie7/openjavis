@@ -1,0 +1,69 @@
+# OpenJavis
+
+집에서 쓰는 **로컬 음성 비서** — Waveshare ESP32-S3-AUDIO-Board (마이크·스피커·LCD)
++ ESPHome + Home Assistant 로 구성한다. 처리는 집 안 네트워크에서 끝나고,
+외부 클라우드 STT/TTS 를 기본으로 쓰지 않는다.
+
+> 이 저장소는 **비어 있는 상태에서 시작**했다 (2026-12-04, 원격 `koraussie7/openjavis`).
+
+## 지금 상태
+
+| 영역 | 상태 | 근거 |
+|---|---|---|
+| 보드 식별 | ✅ Waveshare ESP32-S3-AUDIO-Board, ESP32-S3 rev v0.2, 16MB flash / 8MB PSRAM | USB `Espressif "USB JTAG_serial debug unit"`, `/dev/cu.usbmodem14201` |
+| 펌웨어 백업 | ✅ `~/esp-backups/waveshare-audio-original-16MB.bin` (16,777,216 B) | 파일 크기 확인 |
+| 보드의 기존 펌웨어 | **xiaozhi** — 시리얼에서 `Project name: xiaozhi` 확인 | `/dev/cu.usbmodem14201` 로그 |
+| ESPHome 설정 | 🚧 `esp32/waveshare-audio.yaml` — 원본 초안 오류 4건 수정 | `docs/board-notes.md` |
+| 빌드/플래시 | ❌ 아직 안 함 | ESPHome 2026.10.2 → 2026.11.x 업그레이드 필요 |
+| 마이크(ES7210) | 🚧 설정 추가, 실측 미완 | 첫 빌드에서 확정 |
+
+## 왜 이 저장소가 따로 있는가
+
+기존 `autotrading` 저장소와 무관한 **펌웨어/홈 오디오** 프로젝트다.
+보드는 시리얼 포트(`/dev/cu.usbmodem14201`)를 쓰므로, 다른 프로그램이
+그 포트를 잡고 있으면 플래시가 실패한다.
+
+## 빠른 시작
+
+```bash
+# 1) ESPHome 2026.11.x (설정의 min_version 과 맞아야 한다)
+~/.esphome-venv/bin/pip install -U esphome
+
+# 2) 자격증명
+cp esp32/secrets.example.yaml esp32/secrets.yaml && $EDITOR esp32/secrets.yaml
+
+# 3) 설정 검사 (빌드 없이 YAML/핀/컴포넌트 검증)
+~/.esphome-venv/bin/esphome config esp32/waveshare-audio.yaml
+
+# 4) 굽기 — 원본 백업이 있는지 먼저 확인 (tools/board-info.sh)
+~/.esphome-venv/bin/esphome run esp32/waveshare-audio.yaml --device /dev/cu.usbmodem14201
+
+# 5) 로그
+~/.esphome-venv/bin/esphome logs esp32/waveshare-audio.yaml
+```
+
+## 폴더
+
+```
+openjavis/
+├── README.md
+├── esp32/
+│   ├── waveshare-audio.yaml
+│   └── secrets.example.yaml
+├── docs/
+│   └── board-notes.md            # 핀·칩 매핑, 원본 대비 수정, 함정
+├── tools/
+│   └── board-info.sh             # 연결 보드/포트/백업 확인 (읽기 전용)
+└── .gitignore
+```
+
+## 로드맵
+
+- [ ] ESPHome 2026.11.x 업그레이드 → `esphome config` 통과
+- [ ] ES7210 마이크 입력 레벨 확인 → HA voice assistant
+- [ ] LCD (JD9853 1.54" 240x240) 표시
+- [ ] 로컬 Whisper/Piper 어시스턴트 연결
+- [ ] 버튼(볼륨-/재생/볼륨+) → HA 미디어 제어
+- [ ] OTA 활성화 후 USB 의존 제거
+
+계좌·거래와는 무관한 홈 디바이스 프로젝트입니다.

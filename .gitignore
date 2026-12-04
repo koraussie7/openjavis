@@ -1,0 +1,9 @@
+# 자격증명 / 빌드 산출물
+esp32/secrets.yaml
+secrets.yaml
+.esphome/
+*.bin
+!esp32/*.example.*
+__pycache__/
+.DS_Store
+*.log
