@@ -1,83 +1,70 @@
-# openjavis.privseai.com 에 openlive-cu 연결
+# 도메인 연결 — Cloudflare Tunnel (권장)
 
-## 왜 이 구조인가
+`openlive-cu` 는 macOS 접근성 API 를 쓰는 **데스크톱 헬퍼**다. 서버(185.55.240.110)에는
+GUI 세션도 Rust 툴체인도 없어서 **서버에서 실행할 수 없다.** 따라서 헬퍼는 Mac 에서 돌리고,
+Cloudflare Tunnel 로 `*.privseai.com` 뒤에 노출한다.
 
-`openlive-cu` 는 **로컬 유닉스 소켓 + NDJSON + 0600 토큰**만 말하는 데스크톱 헬퍼다.
-HTTP 가 없고, **한 번에 owner 하나**만 받으며 owner 가 끊기면 종료한다.
-그래서 도메인에 바로 붙일 수 없고, 얇은 **브리지**가 필요하다.
+## 검증된 경로 (2026-12-09, 실제 공인 HTTPS)
 
 ```
-클라이언트 --HTTPS--> Caddy(185.55.240.110) --HTTP 127.0.0.1:8787--> openlive-bridge
-                                                                        |
-                                                              Unix socket(NDJSON)
-                                                                        v
-                                                                 openlive-cu
+GET https://openlive.golive.wiki/health
+  -> {"ok":true,"helper":{"platform":"macos","protocol":1,"ready":true}}
+POST /cu (no token) -> 401
+POST /cu (Bearer)   -> {"ok":true,"result":{"windows":[{"appName":"Code",...}]}}
 ```
 
-## 2026-12-09 실측 상태
+```
+브라우저 --HTTPS--> Cloudflare --tunnel--> Mac:8789 openlive-bridge --unix socket--> openlive-cu
+```
 
-| 확인 | 결과 |
+## 구성
+
+| 구성 | 값 |
 |---|---|
-| `https://openjavis.privseai.com` | **525** (Cloudflare SSL handshake failed) |
-| origin `http://185.55.240.110/` (Host 헤더) | 200, `Server: Caddy`, 본문 **"Site Not Configured"** |
-| origin `:443` | TLS 인증서 없음 (`SSL alert 80`) |
-| 형제 도메인 `maya.privseai.com` | 200 (정상) |
+| Tunnel | `gig-marketplace` `41356255-4b71-4cb0-89f2-789964b95374` |
+| 설정 | `~/.cloudflared/config.yml`, 서비스 `com.user.cloudflared` (launchd) |
+| Bridge | `127.0.0.1:8789` — **8787 은 Maya 백엔드가 사용하므로 쓰지 않는다** |
+| 헬퍼 바이너리 | `native/openlive-cu/target/debug/openlive-cu` |
 
-→ **origin Caddy 에 이 vhost/인증서가 없어서** 525. `deploy/Caddyfile` 을 넣으면 Caddy 가 인증서를 자동 발급한다.
+### config.yml ingress (추가분)
 
-## 구성 파일
+```yaml
+  - hostname: openlive.golive.wiki      # 검증용
+    service: http://127.0.0.1:8789
+  - hostname: openjavis.privseai.com    # 목표
+    service: http://127.0.0.1:8789
+```
 
-| 파일 | 역할 |
-|---|---|
-| `openlive-bridge.mjs` | 헬퍼 단일 연결을 유지하며 `/health`, `POST /cu` 를 제공. Bearer 토큰 검증 |
-| `Caddyfile` | `openjavis.privseai.com` → `/health`,`/cu`=브리지, 나머지=웹앱(:8433) |
-| `install.sh` | 헬퍼·브리지 systemd 등록, 토큰 생성, Caddy 반영, 검증 |
-
-## 설치 (origin 서버에서)
+## 시작 / 중지 (Mac)
 
 ```bash
-# 1) 릴리스 빌드
-cargo build --release --manifest-path native/openlive-cu/Cargo.toml -p openlive-cu-helper
-sudo install -m 0755 native/openlive-cu/target/release/openlive-cu /opt/openjavis-rust/openlive-cu
+# 브리지 (헬퍼 토큰은 환경변수로 — 헬퍼는 토큰 파일을 읽고 삭제한다)
+CU=$(head -c 24 /dev/urandom | base64 | tr -d '\n'); printf '%s' "$CU" > /tmp/cu-token; chmod 600 /tmp/cu-token
+native/openlive-cu/target/debug/openlive-cu --socket /tmp/cu.sock --token-file /tmp/cu-token &
+BRIDGE_PORT=8789 CU_SOCKET=/tmp/cu.sock CU_TOKEN="$CU" BRIDGE_TOKEN=<token> node deploy/openlive-bridge.mjs &
 
-# 2) 배포 파일 배치 후 설치
-sudo APP_DIR=/opt/openjavis-rust bash deploy/install.sh
+# 터널은 launchd 서비스가 관리한다 (직접 띄우지 말 것 — 설정을 선점해 충돌한다)
+launchctl kickstart -k gui/$(id -u)/com.user.cloudflared   # 이름은 launchctl list 로 확인
 ```
 
-`install.sh` 가 출력하는 `BRIDGE_TOKEN` 값을 클라이언트에 넣는다.
+> ⚠️ `cloudflared tunnel --config ~/.cloudflared/config.yml run <id>` 를 **수동으로 띄우면**
+> launchd 서비스와 같은 터널을 선점해서 다른 hostname 이 **530** 이 된다. 수동 실행 금지.
 
-## API
+## `openjavis.privseai.com` 을 켜는 마지막 단계
 
-```bash
-# 상태 (인증 불필요)
-curl -s https://openjavis.privseai.com/health
+이 도메인은 **다른 zone(`privseai.com`)** 이고, 현재 DNS 가 프록시 A레코드(185.55.240.110)라
+Cloudflare 가 origin Caddy 로 TLS 핸드셰이크하려다 **525**. 이 토큰은 `golive.wiki` zone 권한만
+있어서 제가 바꿀 수 없다. Cloudflare 대시보드에서 **1분**:
 
-# 컴퓨터 제어 (Bearer)
-curl -s -X POST https://openjavis.privseai.com/cu \
-  -H "Authorization: Bearer $BRIDGE_TOKEN" \
-  -H 'content-type: application/json' \
-  -d '{"method":"listWindows","params":{}}'
-```
+1. DNS → `privseai.com` → `openjavis` 레코드 **편집**
+2. 타입 `CNAME`, 대상 `41356255-4b71-4cb0-89f2-789964b95374.cfargotunnel.com`, 프록시 **ON**
+3. `node deploy/verify.mjs https://openjavis.privseai.com <BRIDGE_TOKEN>` → 7/7 이면 완료
 
-허용 메서드: `handshake permissions requestPermission listApps listWindows getAppState
-click performSecondaryAction setValue typeText pasteText pressKey hotkey scroll move mouseDown mouseUp drag`
+## 네트워크 기준선 (2026-12-09 실측)
 
-## 로컬 검증 (2026-12-09, macOS)
+| 구간 | 값 |
+|---|---|
+| 110 서버 회선 | down 631 Mbps / up 210 Mbps / TTFB 84 ms |
+| Mac↔110 경로 | RTT 276–356 ms, 처리량 **~9.4 Mbps** (물리 경로 문제, Tailscale 탓 아님) |
 
-실제 바이너리로 브리지 경유 호출 성공:
-
-```
-GET /health        -> {"ok":true,"helper":{"pid":...,"platform":"macos","protocol":1,"ready":true,"version":"0.1.0"}}
-POST /cu (무토큰)   -> 401
-POST /cu listWindows -> {"ok":true,"result":{"windows":[{"appName":"Code",...}]}}
-POST /cu listApps    -> {"ok":true,"result":{"apps":[{"name":"Code",...},...]}}
-POST /cu nope        -> {"error":"unknown_method"}
-helper alive        -> true   (연결 재사용 시 헬퍼가 죽지 않음)
-```
-
-## 보안
-
-- 브리지는 **127.0.0.1 에만** 바인딩. 외부 직접 노출 금지.
-- `BRIDGE_TOKEN` 없으면 **로컬 전용 모드**(인증 생략). 운영에서는 반드시 설정.
-- 헬퍼 토큰은 브리지가 파일에서 읽거나(수동) systemd 가 `CU_TOKEN` 으로 주입. **응답에 절대 싣지 않음**.
-- macOS 헬퍼는 접근성/화면기록 권한이 필요하다(`permissions` 로 확인).
+→ 명령·`/health` 는 충분, **화면 스크린샷 스트리밍은 부적합**(축소/저품질 필요).
