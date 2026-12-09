@@ -1,0 +1,22 @@
+# build output
+target/
+dist/
+node_modules/
+
+# native artefacts
+*.node
+*.dylib
+*.so
+*.dll
+*.exe
+
+# os / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# local secrets
+.env
+.env.*
+!.env.example
