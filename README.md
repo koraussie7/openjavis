@@ -226,6 +226,10 @@ We do not aim for a future where people survive only by rejecting AI, nor a futu
 
 > A future where people have more room to stand together, rather than a future that replaces people.
 
+## License
+
+This project is released under the **MIT License**. See [LICENSE](LICENSE) for the full text.
+
 ---
 
 *This document sets out the openjavis project's commitment to transparency and social responsibility. The revenue distribution and operating structure are still proposals, and are not validated by legal review or actual operation.*
