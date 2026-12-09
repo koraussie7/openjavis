@@ -68,3 +68,70 @@ Cloudflare 가 origin Caddy 로 TLS 핸드셰이크하려다 **525**. 이 토큰
 | Mac↔110 경로 | RTT 276–356 ms, 처리량 **~9.4 Mbps** (물리 경로 문제, Tailscale 탓 아님) |
 
 → 명령·`/health` 는 충분, **화면 스크린샷 스트리밍은 부적합**(축소/저품질 필요).
+
+---
+
+# ✅ 완료 상태 (2026-12-09)
+
+**`https://openjavis.privseai.com` 실제 동작 확인** — 7/7 검증 통과.
+
+```
+PASS  TLS ok + /health reachable            — 200
+PASS  /health reports helper ready          — protocol=1, ready=true, platform=macos
+PASS  no-token request rejected (401)       — 401
+PASS  listWindows returns data              — windows=1
+PASS  listApps returns data                 — apps=10
+PASS  unknown method rejected               — 400
+PASS  second call works (connection reuse)  — 200
+```
+
+재현: `node deploy/verify.mjs https://openjavis.privseai.com "$(cat ~/.openlive-runtime/bridge-token)"`
+
+## 실제 연결 경로
+
+```
+https://openjavis.privseai.com
+  → Cloudflare (프록시)
+  → Tunnel "gig-marketplace" (41356255-4b71-4cb0-89f2-789964b95374)
+  → Mac 127.0.0.1:8789 openlive-bridge (Bearer)
+  → unix socket ~/.openlive-runtime/cu.sock
+  → openlive-cu (Rust, macOS)
+```
+
+DNS: `openjavis` A레코드 삭제 → `CNAME 41356255-....cfargotunnel.com` (Proxied).
+`~/.cloudflared/config.yml` 에 `openjavis.privseai.com → 127.0.0.1:8789` 라우트.
+
+## 상시 구동 (launchd) — 등록됨
+
+| Label | 실행 | 로그 |
+|---|---|---|
+| `com.openlive.cu` | `deploy/launchd/openlive-cu-run.sh` | `~/.openlive-runtime/cu.out.log` / `.err.log` |
+| `com.openlive.bridge` | `deploy/launchd/openlive-bridge-run.sh` | `~/.openlive-runtime/bridge.out.log` / `.err.log` |
+
+```bash
+launchctl list | grep com.openlive          # 상태
+launchctl kickstart -k gui/$(id -u)/com.openlive.bridge   # 재시작
+launchctl unload ~/Library/LaunchAgents/com.openlive.bridge.plist  # 중지
+```
+
+**설계 포인트**
+- 헬퍼는 시작 시 `--token-file` 을 읽고 **삭제**한다 → 래퍼가 **매 기동마다 새 토큰 생성**.
+- 브리지는 `~/.openlive-runtime/helper-token`(0600)을 읽어 헬퍼 인증에 사용.
+- launchd 환경에는 `PATH` 가 없어 `env node` 가 **exit 127** → 래퍼가 **node 절대경로** 사용.
+
+## 토큰
+
+| 토큰 | 위치 | 권한 |
+|---|---|---|
+| 외부 Bearer (`BRIDGE_TOKEN`) | `~/.openlive-runtime/bridge-token` | 0600 |
+| 헬퍼 내부 토큰 | `~/.openlive-runtime/helper-token` (매 기동 재생성) | 0600 |
+
+- 테스트 토큰 `ojtest123` 은 **폐기됨**(구 토큰 요청 → 401 확인).
+- 로그·plist·git 에 토큰을 넣지 않는다.
+- 재발급: `head -c 32 /dev/urandom | base64 | tr -d '\n/+=' | cut -c1-40 > ~/.openlive-runtime/bridge-token && chmod 600 ~/.openlive-runtime/bridge-token && launchctl kickstart -k gui/$(id -u)/com.openlive.bridge`
+
+## 운영 제약
+
+- 브리지·헬퍼는 **Mac 프로세스**다 → Mac 잠자기/종료 시 502/503.
+- macOS **접근성/화면 기록 권한** 필요(`{"method":"permissions"}` 로 확인).
+- 네트워크: Mac↔서버 ~9.4 Mbps → 명령엔 충분, **화면 스트리밍은 부적합**.
