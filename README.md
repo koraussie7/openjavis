@@ -30,6 +30,10 @@ cargo test  --manifest-path native/openlive-cu/Cargo.toml -p openlive-cu-core
 
 `handshake` 응답 스키마와 메서드 목록의 정합성 검사 스크립트는 `scripts/` 참고.
 
+## 배포 (도메인 연결)
+
+`openjavis.privseai.com` 에 헬퍼를 HTTPS 로 노출하는 방법은 [`deploy/README.md`](deploy/README.md) 참고.
+
 ## 라우터 통합 문서
 
 OpenLive의 LLM 라우팅 경로(omniroute) 분석 메모는 [`docs/router-candidates.md`](docs/router-candidates.md) 참고.
