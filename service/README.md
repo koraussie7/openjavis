@@ -85,3 +85,41 @@ node service/agent.mjs --service http://<서버>:8791
 - 비밀번호 재설정·이메일 인증
 - rate limiting, CSRF 토큰
 - 대규모 시 SQLite/Postgres 로 교체(`store.js` 인터페이스 유지)
+
+---
+
+# 🚀 공개 배포 완료 (2026-12-09)
+
+**`https://openjavis.privseai.com`** 에서 서비스가 동작한다.
+
+| 항목 | 설정 |
+|---|---|
+| 터널 라우트 | `openjavis.privseai.com → 127.0.0.1:8791` (`~/.cloudflared/config.yml`) |
+| 상시 구동 | launchd `com.openlive.service` (`deploy/launchd/openlive-service-run.sh`) |
+| 데이터 | `~/.openjavis/service-data.json` (0600) |
+| 쿠키 | HTTPS 에서 **Secure** (`X-Forwarded-Proto` 판단) |
+
+## 검증 (공개 HTTPS, 브라우저)
+
+| 검사 | 결과 |
+|---|---|
+| `GET /` | **200 HTML** 로그인 화면 |
+| 가입 → `/api/me` | **200**, 세션 유지 |
+| 새로고침 후 로그인 유지 | ✅ (Secure 쿠키) |
+| 기기 등록 코드 발급 | ✅ `30D1D85D` |
+| `agent.mjs --pair … --service https://openjavis.privseai.com` | ✅ `connected to service` |
+| UI 기기 목록 | ✅ **"Brian's Mac · 온라인"** |
+| UI "앱 목록" | ✅ 실제 앱(`Code`, `ego lite`, …) |
+
+## 이제 다른 사용자에게 줄 수 있다
+
+1. 사용자: `https://openjavis.privseai.com` 접속 → 회원가입
+2. **새 기기 등록 코드** 발급
+3. 자기 Mac 에서 `node service/agent.mjs --pair <코드> --service https://openjavis.privseai.com`
+4. UI 에서 자기 기기만 보이고, 자기 Mac 만 제어된다
+
+## 배포 중 겪은 함정 (추가)
+
+5. **`exec ""`** — launchd 래퍼에서 node 절대경로 치환이 빈 값이 되어 127. 재생성 필요
+6. **터널 라우트 캐시** — `config.yml` 을 바꿔도 실행 중 터널은 옛 라우트를 계속 씀 → launchd 터널 **재시작 필요**
+7. **데이터 초기화** — `DATA_FILE` 변경/재시작 시 기존 계정이 사라짐 → 운영에서는 고정 경로(`~/.openjavis/service-data.json`) 사용

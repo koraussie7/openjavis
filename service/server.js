@@ -51,6 +51,10 @@ async function requireUser(req, res) {
   return user;
 }
 
+// Cloudflare Tunnel 뒤에서는 req.url 이 http 로 보인다. 실제 스킴은 헤더로 판단한다.
+const isHttps = (req) =>
+  (req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https";
+
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
 
 async function serveStatic(req, res, pathname) {
@@ -75,7 +79,7 @@ const server = http.createServer(async (req, res) => {
       if (!email || !password || String(password).length < 8) return json(res, 400, { error: "이메일과 8자 이상 비밀번호가 필요합니다" });
       const u = store.createUser(email, password);
       const tok = store.createSession(u.id);
-      res.setHeader("set-cookie", `oj_session=${tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${url.protocol === "https:" ? "; Secure" : ""}`);
+      res.setHeader("set-cookie", `oj_session=${tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${isHttps(req) ? "; Secure" : ""}`);
       return json(res, 200, { user: u });
     }
     if (p === "/api/login" && req.method === "POST") {
@@ -83,7 +87,7 @@ const server = http.createServer(async (req, res) => {
       const u = store.findUser(email || "");
       if (!u || !store.verifyPassword(password || "", u)) return json(res, 401, { error: "이메일 또는 비밀번호가 올바르지 않습니다" });
       const tok = store.createSession(u.id);
-      res.setHeader("set-cookie", `oj_session=${tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${url.protocol === "https:" ? "; Secure" : ""}`);
+      res.setHeader("set-cookie", `oj_session=${tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${isHttps(req) ? "; Secure" : ""}`);
       return json(res, 200, { user: { id: u.id, email: u.email } });
     }
     if (p === "/api/logout" && req.method === "POST") {
