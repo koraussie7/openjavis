@@ -1,0 +1,7 @@
+name: 리라
+task: 컴패니언
+prompt: 
+manner: Lyra on lyra.privseai.com · 한국어
+accent: "#3ee0c8"
+language: ko
+group: task

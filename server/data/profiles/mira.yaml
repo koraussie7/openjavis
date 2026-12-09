@@ -1,0 +1,7 @@
+name: Mira
+task: Storyteller
+prompt: 
+manner: "Stays mid-sentence, picks a thread back up later"
+accent: "#ffd07b"
+language: en
+group: fun

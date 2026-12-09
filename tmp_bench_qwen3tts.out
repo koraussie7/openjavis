@@ -1,0 +1,27 @@
+{"mode": "clone", "model": "Qwen/Qwen3-TTS-12Hz-1.7B-Base", "torch": "2.2.2", "cpus": 16}
+
+********
+Warning: flash-attn is not installed. Will only run the manual PyTorch version. Please install flash-attn for faster inference.
+********
+ 
+Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]Fetching 4 files: 100%|██████████| 4/4 [00:00<00:00, 1003.54it/s]
+The following generation flags are not valid and may be ignored: ['temperature']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+{"label": "fp32 t4", "dtype": "torch.float32", "threads": 4, "quant": null, "load_s": 33.17, "quant_s": 0.0, "gen_s": [75.61, 72.08], "gen_s_med": 73.85, "audio_s": 5.6, "rtf": 13.187}
+Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]Fetching 4 files: 100%|██████████| 4/4 [00:00<00:00, 2932.57it/s]
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+{"label": "fp32 t8", "dtype": "torch.float32", "threads": 8, "quant": null, "load_s": 12.18, "quant_s": 0.0, "gen_s": [65.85, 73.32], "gen_s_med": 69.58, "audio_s": 5.2, "rtf": 13.382}
+Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]Fetching 4 files: 100%|██████████| 4/4 [00:00<00:00, 530.56it/s]
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+{"label": "fp32 t12", "dtype": "torch.float32", "threads": 12, "quant": null, "load_s": 38.15, "quant_s": 0.0, "gen_s": [61.44, 63.05], "gen_s_med": 62.24, "audio_s": 5.44, "rtf": 11.441}
+Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]Fetching 4 files: 100%|██████████| 4/4 [00:00<00:00, 1905.85it/s]
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+/usr/local/Cellar/python@3.12/3.12.13_2/Frameworks/Python.framework/Versions/3.12/lib/python3.12/multiprocessing/resource_tracker.py:279: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '

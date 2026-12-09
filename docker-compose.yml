@@ -1,0 +1,79 @@
+# Local convenience — `docker compose up` brings Lyra up on http://localhost:8080
+# and the OpenVoice V2 local TTS server on http://localhost:9090.
+#
+# On the host behind Cloudflare, the same compose file is fine; the Cloudflare
+# tunnel or DNS record points at the host's :8080 (or at whatever port Caddy
+# listens on, see Caddyfile).
+#
+# The `openvoice` service mounts the existing venv + checkpoints from the host
+# (default: /Users/brianyeon/CodeGPT/openvoice) so we don't bake multi-GB model
+# weights into a Docker image. Override the path with OPENVOICE_HOST_DIR if it
+# lives elsewhere.
+services:
+  lyra:
+    build: .
+    image: lyra-jev:latest
+    container_name: lyra-jev
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      HOST: "0.0.0.0"
+      # Point the Node adapter at the openvoice container on the compose network.
+      OPENVOICE_TTS_URL: "http://openvoice:9090"
+      # ASSEMBLYAI_API_KEY / OPENROUTER_API_KEY / ELEVENLABS_API_KEY come from
+      # the host .env via the default `env_file:` mechanism. Add the keys there.
+      JEV_MODE: ${JEV_MODE:-full}
+    env_file:
+      - .env
+    depends_on:
+      openvoice:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  openvoice:
+    image: python:3.10-slim
+    container_name: lyra-openvoice
+    restart: unless-stopped
+    working_dir: /srv/openvoice
+    volumes:
+      # Bind-mount the existing checkout + venv + checkpoints from the host.
+      - ${OPENVOICE_HOST_DIR:-/Users/brianyeon/CodeGPT/openvoice}:/srv/openvoice
+    command: >
+      /srv/openvoice/.venv/bin/python
+      server/lyra_tts.py --server --port 9090
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9090/health', timeout=2).status==200 else 1)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  toonstore:
+    image: ghcr.io/kalama-tech/toonstore:latest
+    container_name: lyra-toonstore
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - toonstore_data:/data
+    command: tstd --bind 0.0.0.0:6379 --data /data --capacity 10000
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -h 127.0.0.1 -p 6379 PING || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  toonstore_data:
+    driver: local

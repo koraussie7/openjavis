@@ -1,0 +1,19 @@
+{"mode": "clone", "device": "cpu", "model": "Qwen/Qwen3-TTS-12Hz-1.7B-Base", "torch": "2.2.2", "cpus": 16, "mps": true}
+
+********
+Warning: flash-attn is not installed. Will only run the manual PyTorch version. Please install flash-attn for faster inference.
+********
+ 
+Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]Fetching 4 files: 100%|██████████| 4/4 [00:00<00:00, 465.71it/s]
+The following generation flags are not valid and may be ignored: ['temperature']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+{"label": "1.7B fp32 t12", "model": "Qwen3-TTS-12Hz-1.7B-Base", "device": "cpu", "dtype": "float32", "threads": 12, "quant": null, "load_s": 40.93, "quant_s": 0.0, "warm_s": 79.07, "gen_s": [182.27, 386.18, 127.51], "gen_s_med": 182.27, "audio_s": 3.36, "rtf": 54.247}
+Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]Fetching 4 files: 100%|██████████| 4/4 [00:00<00:00, 1156.17it/s]
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
+{"label": "0.6B fp32 t8", "model": "Qwen3-TTS-12Hz-0.6B-Base", "device": "cpu", "dtype": "float32", "threads": 8, "quant": null, "load_s": 13.1, "quant_s": 0.0, "warm_s": 87.01, "gen_s": [38.35, 38.46, 47.18], "gen_s_med": 38.46, "audio_s": 5.36, "rtf": 7.176}

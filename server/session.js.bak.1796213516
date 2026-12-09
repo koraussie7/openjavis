@@ -1,0 +1,212 @@
+// The call session. Three modes selected by the JEV_MODE environment variable:
+//
+//   sim  (default) — fully simulated: opens / continuations from the persona YAML,
+//                    canned "mm-hm" listening sounds, a rule-based judge. No network
+//                    calls; the page renders identically to a live session.
+//   llm            — judge still simulated, but the agent's spoken lines come from an
+//                    OpenAI-compatible chat completion endpoint (LLM_BASE_URL / KEY /
+//                    MODEL). Useful for trying the UI without Jev API access yet.
+//   full           — judge / LLM / ASR / TTS are all real adapters (stubs today; swap
+//                    in the upstream Python adapters by replacing server/adapters.js).
+//
+// Wire protocol with the page is unchanged: start, line, stop, decision, user, pace,
+// listen, finish_line, hangup, busy, queue, ready, persona, error — and 16 kHz PCM16
+// audio frames on the same socket.
+
+import { WebSocket } from 'ws';
+import { decodePcm, generateTone } from './audio.js';
+import { judge, llm, tts, createAsrStream } from './adapters.js';
+
+const MODE = (process.env.JEV_MODE || 'sim').toLowerCase();
+const LLM_ENABLED = MODE === 'llm' || MODE === 'full';
+const REAL_TTS = MODE === 'full';
+const REAL_ASR = MODE === 'full';
+
+export class CallSession {
+  constructor(ws, profile) {
+    this.ws = ws;
+    this.profile = profile;        // full YAML shape: openings, continuations, listening_sounds, policies, ...
+    this.gen = 0;
+    this.queue = [];
+    this.speaking = false;
+    this.talking = false;
+    this.thinkingUntil = 0;
+    this.lastDecisionAt = 0;
+    this.lastPartial = '';
+    this.lastUserEndAt = 0;
+    this.lastUserText = '';
+    this.quietSince = 0;
+    this.history = [];             // for LLM mode: [{role, content}]
+    this.tickHandle = null;
+    this.ended = false;
+    this.asr = null;               // ASR stream handle (resolved by adapters.js from env keys)
+  }
+
+  start() {
+    this.send({ type: 'ready' });
+    this.send({ type: 'persona', name: this.profile.name, accent: this.profile.accent || '#8ab4ff' });
+    this.send({ type: 'pace', pace: 'normal', probs: { normal: 0.7, patient: 0.15, narrate: 0.05, eager: 0.10 } });
+    this.thinkingUntil = performance.now() + 600;
+    this.tickHandle = setInterval(() => this.tick(), 200);
+
+    // Open the realtime ASR stream (AssemblyAI v3, or ElevenLabs as fallback).
+    // The browser is already sending raw
+    // 16 kHz PCM16 LE frames; we forward each one to `feed()` and let the
+    // stream's `onPartial` / `onCommitted` callbacks push transcripts back
+    // through `onUser()`, which already drives the rest of the loop.
+    if (REAL_ASR) {
+      this.asr = createAsrStream({
+        onPartial: (text) => { if (!this.ended) this.onUser(text, true); },
+        onCommitted: (text) => { if (!this.ended) this.onUser(text, false); },
+        onError: (msg) => {
+          console.error('[session.asr]', msg, '\n  stack:', new Error('asr onError trace').stack);
+          if (!this.ended) this.send({ type: 'error', where: 'asr', message: msg });
+        },
+      }) || null;
+    }
+  }
+
+  onFrame(buf) {
+    const level = decodePcm(buf);
+    this.lastLevel = level;
+    this.lastFrameAt = performance.now();
+    this.talking = level > 0.05;
+    // Forward PCM frames to the ASR stream. `feed()` is a no-op before the
+    // socket is open and silently drops on socket races.
+    if (this.asr) this.asr.feed(buf);
+  }
+
+  onUser(text, partial) {
+    this.lastPartial = text;
+    if (partial) {
+      this.send({ type: 'user', text, partial: true });
+      return;
+    }
+    this.send({ type: 'user', text, partial: false });
+    this.lastUserEndAt = performance.now();
+    this.talking = false;
+    this.history.push({ role: 'user', content: text });
+    if (this.history.length > 12) this.history.shift();
+    const delay = 700 + Math.random() * 400;
+    setTimeout(() => this.decide('user_done'), delay);
+  }
+
+  onDecision(/* payload */) { /* server-driven */ }
+
+  scheduleHangup(ms = 60000) {
+    setTimeout(() => { if (!this.ended) { this.send({ type: 'hangup' }); this.close(); } }, ms);
+  }
+
+  close() {
+    if (this.ended) return;
+    this.ended = true;
+    clearInterval(this.tickHandle);
+    if (this.asr) {
+      try { this.asr.close(); } catch (e) { /* race */ }
+      this.asr = null;
+    }
+    try { this.ws.close(); } catch (e) { /* already closed */ }
+  }
+
+  // ---------- the loop ----------
+  async tick() {
+    if (this.ended) return;
+    const now = performance.now();
+
+    // 1) Interruption: agent mid-line, user starts talking.
+    if (this.speaking && this.talking) {
+      const j = await judge(this.lastPartial, this.profile, 'floor', {
+        isUserSpeaking: true,
+        history: this.history,
+        lastPartial: this.lastPartial,
+      });
+      const action = j?.action || 'carry_on';
+      this.send({ type: 'decision', what: 'floor', action, probs: j?.probs });
+      if (j?.pace) this.send({ type: 'pace', pace: j.pace, probs: j.probs });
+      if (action === 'yield') {
+        this.send({ type: 'stop' });
+        this.speaking = false;
+        this.playListen();
+      }
+    }
+
+    // 2) Pick up a turn when the user has stopped.
+    if (!this.speaking && now > this.thinkingUntil) {
+      if (this.queue.length === 0 && this.shouldReply(now)) {
+        await this.enqueueNextLine();
+      }
+    }
+
+    // 3) Drive the audio queue.
+    if (this.queue.length > 0 && !this.speaking) {
+      const line = this.queue.shift();
+      this.speaking = true;
+      this.gen++;
+      this.send({ type: 'line', gen: this.gen, text: line.text, audio: line.audio });
+      this.lastLineAt = now;
+      setTimeout(async () => {
+        if (this.ended) return;
+        this.speaking = false;
+        const j = await judge(this.lastUserText, this.profile, 'end_of_turn', { history: this.history });
+        const go = j?.endOfTurn === true ? true : j?.go !== false;
+        const finished = typeof j?.probs?.end_of_turn === 'number'
+          ? j.probs.end_of_turn
+          : (j?.finished || 0.95);
+        this.send({ type: 'decision', what: 'end_of_turn', go, finished, probs: j?.probs });
+        if (Math.random() < 0.5 && this.profile.id !== 'support' && this.profile.id !== 'support-ko') this.playListen();
+        this.thinkingUntil = now + (line.durationMs || 1500) + 700;
+      }, line.durationMs);
+    }
+
+    // 4) Cycle the pace occasionally so the status meta looks alive.
+    if (now - this.lastDecisionAt > 12000) {
+      this.lastDecisionAt = now;
+      const paces = ['normal', 'patient', 'narrate', 'eager'];
+      const pace = paces[Math.floor(Math.random() * paces.length)];
+      const probs = { normal: 0.4, patient: 0.2, narrate: 0.2, eager: 0.2 };
+      probs[pace] = 0.7;
+      this.send({ type: 'pace', pace, probs });
+    }
+  }
+
+  shouldReply(now) {
+    return this.lastUserEndAt > 0 && now > this.lastUserEndAt + 800 && now > this.thinkingUntil;
+  }
+
+  decide() { /* hooks into real judge when wired */ }
+
+  // ---------- line generation ----------
+  async enqueueNextLine() {
+    let text = null;
+    if (LLM_ENABLED && this.history.length) {
+      text = await llm(null, this.profile, this.history);
+    }
+    if (!text) {
+      // Fall back to the persona's canned lines.
+      const pool = (this.lastUserEndAt === 0 ? this.profile.openings : this.profile.continuations) || [];
+      if (!pool.length) return;
+      text = pool[Math.floor(Math.random() * pool.length)];
+    }
+    this.history.push({ role: 'assistant', content: text });
+    if (this.history.length > 12) this.history.shift();
+    const durationMs = Math.round((text.length * 60) + 600);
+    const audio = REAL_TTS
+      ? (await tts(text, this.profile.voice_ref || null)) || generateTone(220 + Math.random() * 220, durationMs / 1000).toString('base64')
+      : generateTone(220 + Math.random() * 220, durationMs / 1000).toString('base64');
+    this.queue.push({ text, audio, durationMs });
+  }
+
+  playListen() {
+    const sounds = this.profile.listening_sounds || [];
+    if (!sounds.length) return;
+    const text = sounds[Math.floor(Math.random() * sounds.length)];
+    const durationMs = Math.round(text.length * 70);
+    const audio = generateTone(330, durationMs / 1000).toString('base64');
+    this.send({ type: 'listen', text, audio, kind: 'in_passing' });
+  }
+
+  send(obj) {
+    if (this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify(obj));
+  }
+}

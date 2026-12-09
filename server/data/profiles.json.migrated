@@ -1,0 +1,129 @@
+[
+  {
+    "id": "lyra",
+    "path": "companion.yaml",
+    "name": "Lyra Vex",
+    "title": "Companion",
+    "title_zh": "陪伴",
+    "tagline": "Lyra on lyra.privseai.com",
+    "tagline_zh": "四种节奏，所有决策都放开",
+    "accent": "#3ee0c8",
+    "language": "en",
+    "group": "task"
+  },
+  {
+    "id": "support",
+    "path": "support.yaml",
+    "name": "Sam",
+    "title": "Support line",
+    "title_zh": "客服",
+    "tagline": "Brief, predictable, waits while you read a number",
+    "tagline_zh": "简洁可靠，你念号码时耐心等",
+    "accent": "#5cc8ff",
+    "language": "en",
+    "group": "task"
+  },
+  {
+    "id": "tutor",
+    "path": "tutor.yaml",
+    "name": "Lin",
+    "title": "Language tutor",
+    "title_zh": "口语老师",
+    "tagline": "Lets you search for the word, then helps",
+    "tagline_zh": "让你自己想词，再轻轻帮一把",
+    "accent": "#7be0b0",
+    "language": "en",
+    "group": "task"
+  },
+  {
+    "id": "interviewer",
+    "path": "interviewer.yaml",
+    "name": "Alex",
+    "title": "Interviewer",
+    "title_zh": "面试官",
+    "tagline": "Keeps to time, lets answers run, moves on firmly",
+    "tagline_zh": "把控时间，让你把话说完，再果断往下走",
+    "accent": "#b9a2ff",
+    "language": "en",
+    "group": "task"
+  },
+  {
+    "id": "lyra-ko",
+    "path": "companion.ko.yaml",
+    "name": "리라",
+    "title": "컴패니언",
+    "title_zh": "陪伴",
+    "tagline": "Lyra on lyra.privseai.com · 한국어",
+    "tagline_zh": "四种节奏，所有决策都放开",
+    "accent": "#3ee0c8",
+    "language": "ko",
+    "group": "task"
+  },
+  {
+    "id": "support-ko",
+    "path": "support.ko.yaml",
+    "name": "세진",
+    "title": "고객 지원",
+    "title_zh": "客服",
+    "tagline": "짧고 또렷하게, 번호를 읽는 동안 기다려 줍니다",
+    "tagline_zh": "简洁可靠，你念号码时耐心等",
+    "accent": "#5cc8ff",
+    "language": "ko",
+    "group": "task"
+  },
+  {
+    "id": "tutor-ko",
+    "path": "tutor.ko.yaml",
+    "name": "하은",
+    "title": "회화 튜터",
+    "title_zh": "口语老师",
+    "tagline": "단어를 먼저 떠올려 보게 한 다음 살짝 도와줍니다",
+    "tagline_zh": "让你自己想词，再轻轻帮一把",
+    "accent": "#7be0b0",
+    "language": "ko",
+    "group": "task"
+  },
+  {
+    "id": "coach-ko",
+    "path": "coach.ko.yaml",
+    "name": "지호",
+    "title": "인터뷰 코치",
+    "title_zh": "面试官",
+    "tagline": "시간을 지키고, 대답이 길어지면 방향을 잡아 줍니다",
+    "tagline_zh": "把控时间，让你把话说完，再果断往下走",
+    "accent": "#ff9b6a",
+    "language": "ko",
+    "group": "task"
+  },
+  {
+    "id": "mira",
+    "path": "mira.yaml",
+    "name": "Mira",
+    "title": "Storyteller",
+    "title_zh": "讲故事的人",
+    "tagline": "Stays mid-sentence, picks a thread back up later",
+    "tagline_zh": "一句话说到一半，过会儿再接回来",
+    "accent": "#ffd07b",
+    "language": "en",
+    "group": "fun"
+  },
+  {
+    "id": "haeun-fun",
+    "path": "haeun.fun.yaml",
+    "name": "하은 (재잘)",
+    "title": "수다쟁이",
+    "title_zh": "话唠",
+    "tagline": "한 마디 받아도 열 마디로 답하는 편",
+    "tagline_zh": "回一句能讲十句的人",
+    "accent": "#ff8fb1",
+    "language": "ko",
+    "group": "fun"
+  },
+  {
+    "name": "테스트",
+    "accent": "#ff8fb1",
+    "language": "ko",
+    "group": "fun",
+    "id": "테스트-4rw5"
+  }
+]

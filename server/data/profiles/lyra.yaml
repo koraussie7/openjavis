@@ -1,0 +1,7 @@
+name: Lyra Vex
+task: Companion
+prompt: 
+manner: Lyra on lyra.privseai.com
+accent: "#3ee0c8"
+language: en
+group: task

@@ -1,0 +1,14 @@
+node_modules
+npm-debug.log
+.git
+.gitignore
+.env
+.env.local
+.DS_Store
+README.md
+.dockerignore
+Dockerfile
+docker-compose.yml
+Caddyfile
+cloudflared.example.yml
+*.log

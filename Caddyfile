@@ -1,0 +1,28 @@
+# Front Lyra with Caddy when you want Cloudflare to terminate TLS with a Cloudflare Origin
+# certificate. The container itself speaks plain HTTP on :8080; Caddy adds HTTPS on the host.
+#
+# Place the Cloudflare Origin cert (cert.pem + key.pem) in /etc/caddy/certs/, then:
+#   caddy run --config Caddyfile
+#
+# Set Cloudflare SSL/TLS to "Full (Strict)" so it actually validates this Origin cert.
+lyra.privseai.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8080 {
+        # WebSocket upgrade: the call page opens /ws on mount.
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto https
+        # Reasonable buffer for the 200 ms PCM16 frames the browser sends.
+        transport http {
+            read_timeout  0
+            write_timeout 0
+        }
+    }
+    log {
+        output file /var/log/caddy/lyra.log {
+            roll_size 10mb
+            roll_keep 5
+        }
+    }
+}

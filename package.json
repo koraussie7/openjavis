@@ -1,0 +1,36 @@
+{
+  "name": "lyra-jev-interaction",
+  "version": "0.2.0",
+  "description": "Lyra-branded Jev-Interaction clone for lyra.privseai.com: same UI/wire format as pupunpu-jev-interaction.hf.space with a self-contained simulated backend.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=18.17.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test 'public/*.test.mjs' 'server/*.test.mjs'",
+    "test:smoke": "node test/smoke.mjs",
+    "test:asr": "node test/_asr_smoke.mjs",
+    "test:adapters": "node scripts/adapters-unit.mjs",
+    "test:wav-utils": "node public/wav-utils.test.mjs",
+    "test:i18n": "node public/i18n.test.mjs",
+    "test:session": "node server/session.test.mjs",
+    "test:probe:assemblyai": "node scripts/probe-assemblyai.mjs",
+    "test:probe:adapter": "node scripts/test-adapters-fetch.mjs",
+    "test:dual-llm": "node scripts/test-dual-llm-router.mjs",
+    "tosh-llm": "bash scripts/start-tosh-llm.sh",
+    "local-llm": "bash scripts/start-local-llm.sh",
+    "hermes-llm": "bash scripts/start-hermes-llm.sh",
+    "up": "bash scripts/run-local.sh",
+    "test:probe:ws": "node scripts/ws-probe.mjs",
+    "test:probe:ws-long": "node scripts/ws-probe-long.mjs"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^4.19.2",
+    "ioredis": "^5.4.1",
+    "ws": "^8.18.0"
+  }
+}

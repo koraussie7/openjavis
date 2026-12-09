@@ -1,0 +1,25 @@
+# Cloudflare Tunnel config — copy to ~/.cloudflared/config.yml (or wherever your tunnel lives)
+# after running `cloudflared tunnel create lyra` and `cloudflared tunnel route dns lyra lyra.privseai.com`.
+#
+# This is the simplest path when privseai.com already has Cloudflare in front: no public port
+# to open, Cloudflare terminates TLS at the edge, and the tunnel forwards plain HTTP to the
+# container on localhost.
+tunnel: lyra
+credentials-file: /etc/cloudflared/<TUNNEL-UUID>.json
+
+ingress:
+  # Health probe for Cloudflare's edge to keep the route warm.
+  - hostname: lyra.privseai.com
+    path: /api/health
+    service: http_status:200
+  # The whole site, including the /ws WebSocket upgrade.
+  - hostname: lyra.privseai.com
+    service: http://localhost:8080
+    originRequest:
+      noTLSVerify: false
+      connectTimeout: 10s
+      keepAliveConnections: 4
+      keepAliveTimeout: 90s
+      httpHostHeader: lyra.privseai.com
+  # Catch-all (required by cloudflared).
+  - service: http_status:404

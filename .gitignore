@@ -1,0 +1,36 @@
+# Node
+node_modules /
+    npm - debug.log *
+    yarn - debug.log *
+    yarn - error.log *
+    pnpm - debug.log *
+
+# Env / secrets — never commit
+    .env
+    .env.*
+    !.env.example
+
+# Local persona data — operator - edited YAML is data, not source.
+# The repo ships JSON seeds under server / data / as the initial set only.
+    server / data / profiles /
+    !server / data / profiles/*.json
+!server/data/profiles/*.yaml
+server/data/profiles.json
+
+# Build / OS
+.DS_Store
+dist/
+build/
+coverage/
+*.log
+server.log
+server.pid
+.vscode/
+.idea/
+# Local runtime artifacts (leftover from `node server/index.js &`)
+*.pid
+*.log
+
+# PlatformIO build artifacts
+firmware/esp32/.pio/
+firmware/esp32/.vscode/

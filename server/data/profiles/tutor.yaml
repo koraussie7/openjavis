@@ -1,0 +1,7 @@
+name: Lin
+task: Language tutor
+prompt: 
+manner: "Lets you search for the word, then helps"
+accent: "#7be0b0"
+language: en
+group: task

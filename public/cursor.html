@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Lyra · Cursor Mode</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* Cursor 에디터 전용 스타일 */
+    .cursor-layout { display: grid; grid-template-columns: 260px 1fr 320px; height: calc(100dvh - 56px); gap: 0; overflow: hidden; }
+    .cursor-sidebar { background: #0a0b12; border-right: 1px solid var(--line); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .cursor-sidebar h3 { font-size: 12px; color: var(--ink-3); margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: .06em; }
+    .cursor-file-tree { font: 13px var(--mono); color: var(--ink-2); }
+    .cursor-file-tree .node { padding: 4px 8px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+    .cursor-file-tree .node:hover { background: var(--glass); }
+    .cursor-file-tree .node.active { background: var(--accent); color: #0a0c12; font-weight: 600; }
+    .cursor-file-tree .node.dir { color: var(--pace); }
+    .cursor-main { background: #06070b; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--line); }
+    .cursor-editor-wrap { flex: 1; position: relative; overflow: auto; padding: 24px; }
+    .cursor-editor { width: 100%; min-height: 100%; font: 14px/1.6 var(--mono); color: var(--ink); background: transparent; border: none; outline: none; resize: none; }
+    .cursor-editor::placeholder { color: var(--ink-3); }
+    .cursor-toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 24px; border-bottom: 1px solid var(--line); background: #0a0b12; }
+    .cursor-btn { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--glass); color: var(--ink); font: inherit; cursor: pointer; font-size: 13px; }
+    .cursor-btn:hover { border-color: var(--accent); }
+    .cursor-btn.primary { background: var(--accent); color: #0a0c12; border-color: var(--accent); }
+    .cursor-chat { background: #0a0b12; border-left: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+    .cursor-chat-header { padding: 10px 16px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+    .cursor-chat-messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .cursor-msg { padding: 10px 14px; border-radius: 10px; max-width: 90%; font-size: 13px; line-height: 1.5; }
+    .cursor-msg.user { background: var(--glass); align-self: flex-end; margin-left: auto; }
+    .cursor-msg.assistant { background: #0d0f16; border: 1px solid var(--line); align-self: flex-start; margin-right: auto; }
+    .cursor-msg pre { margin: 8px 0 0 0; padding: 8px 12px; background: #06070b; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+    .cursor-chat-input { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); background: #0a0b12; }
+    .cursor-chat-input input { flex: 1; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: #06070b; color: var(--ink); font: inherit; }
+    .cursor-inline { position: absolute; top: 24px; right: 24px; z-index: 50; display: none; gap: 6px; background: #0d0f16; border: 1px solid var(--line); padding: 8px; border-radius: 8px; box-shadow: 0 20px 40px -10px rgba(0,0,0,.6); }
+    .cursor-inline.visible { display: flex; }
+    .cursor-term { background: #06070b; padding: 10px 14px; border-top: 1px solid var(--line); font: 12px var(--mono); color: var(--ink-2); display: flex; flex-direction: column; gap: 8px; }
+    .cursor-term-row { display: flex; gap: 8px; align-items: center; }
+    .cursor-term input { flex: 1; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: #0a0b12; color: var(--ink); font: inherit; }
+    .cursor-copy { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--glass); color: var(--ink); font-size: 12px; cursor: pointer; }
+    .cursor-copy:hover { border-color: var(--accent); }
+    .cursor-hint { font-size: 11px; color: var(--ink-3); margin-top: 4px; }
+    body.cursor-open .top, body.cursor-open .main, body.cursor-open .foot { display: none; }
+    body.cursor-open { grid-template-rows: auto 1fr auto; overflow: hidden; }
+  </style>
+</head>
+<body class="cursor-open">
+  <div class="cursor-layout">
+    <aside class="cursor-sidebar">
+      <h3>파일 탐색기</h3>
+      <div class="cursor-file-tree" id="cursorTree"></div>
+      <div class="cursor-hint">@파일명 으로 코드베이스 참조 가능</div>
+    </aside>
+
+    <section class="cursor-main">
+      <div class="cursor-toolbar">
+        <span id="cursorFileName">파일을 선택하세요</span>
+        <button class="cursor-btn" id="cursorBtnInline">⌘K 편집</button>
+        <button class="cursor-btn primary" id="cursorBtnSave">저장</button>
+      </div>
+      <div class="cursor-editor-wrap">
+        <textarea class="cursor-editor" id="cursorEditor" placeholder="파일을 선택하면 편집할 수 있습니다." spellcheck="false"></textarea>
+        <div class="cursor-inline" id="cursorInline">
+          <input type="text" id="cursorInlineInput" placeholder="편집 지시사항 (예: 함수 이름을 바꾸다)">
+          <button class="cursor-btn primary" id="cursorInlineApply">적용</button>
+          <button class="cursor-btn" id="cursorInlineClose">×</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="cursor-chat">
+      <div class="cursor-chat-header">
+        <span>Cursor 채팅</span>
+        <span class="cursor-hint" id="cursorModelBadge">모델: auto</span>
+      </div>
+      <div class="cursor-chat-messages" id="cursorChatMessages"></div>
+      <div class="cursor-chat-input">
+        <input type="text" id="cursorChatInput" placeholder="@파일명 참조 가능. 예: @server/index.js 분석해줘">
+      </div>
+    </aside>
+  </div>
+
+  <div class="cursor-term">
+    <div class="cursor-term-row">
+      <span style="color:var(--go)">›</span>
+      <input type="text" id="cursorTermInput" placeholder="자연어로 터미널 명령 생성 (예: node_modules 삭제)">
+      <button class="cursor-copy" id="cursorTermGen">명령 생성</button>
+      <button class="cursor-copy" id="cursorTermCopy">복사</button>
+    </div>
+    <div id="cursorTermOutput" style="font-size:11px; color:var(--ink-3); margin-top:4px;"></div>
+  </div>
+
+  <script>
+    const state = { currentFile: null, currentContent: '', tree: [] };
+
+    function toast(msg, sub = '', type = '') {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg + (sub ? ' — ' + sub : '');
+      el.className = 'toast ' + type;
+      el.hidden = false;
+      setTimeout(() => { el.hidden = true; }, 2500);
+    }
+
+    // ---- 파일 트리 로드 ----
+    async function loadTree() {
+      const res = await fetch('/api/cursor/tree');
+      const data = await res.json();
+      state.tree = data.tree || [];
+      renderTree(document.getElementById('cursorTree'), state.tree);
+    }
+
+    function renderTree(container, nodes, depth = 0) {
+      container.innerHTML = '';
+      for (const n of nodes) {
+        const el = document.createElement('div');
+        el.className = `node ${n.type}` + (n.path === state.currentFile ? ' active' : '');
+        el.innerHTML = `${n.type === 'dir' ? '📁' : '📄'} ${n.name}`;
+        el.title = n.path;
+        el.onclick = () => {
+          if (n.type === 'file') openFile(n.path);
+          else toggleChildren(el, n);
+        };
+        container.appendChild(el);
+        if (n.type === 'dir' && n.children) {
+          const childEl = document.createElement('div');
+          childEl.style.paddingLeft = (depth + 1) * 16 + 'px';
+          childEl.hidden = true;
+          renderTree(childEl, n.children, depth + 1);
+          container.appendChild(childEl);
+          el._childrenEl = childEl;
+        }
+      }
+    }
+
+    function toggleChildren(el, n) {
+      if (!el._childrenEl) return;
+      el._childrenEl.hidden = !el._childrenEl.hidden;
+      el.querySelector(':first-child').textContent = el._childrenEl.hidden ? '📁' : '📂';
+    }
+
+    // ---- 파일 열기 ----
+    async function openFile(file) {
+      state.currentFile = file;
+      document.getElementById('cursorFileName').textContent = file;
+      const res = await fetch(`/api/cursor/file?file=${encodeURIComponent(file)}`);
+      const data = await res.json();
+      if (data.ok) {
+        state.currentContent = data.content;
+        const editor = document.getElementById('cursorEditor');
+        editor.value = data.content;
+        editor.disabled = false;
+        editor.focus();
+      }
+      renderTree(document.getElementById('cursorTree'), state.tree);
+    }
+
+    // ---- 저장 ----
+    document.getElementById('cursorBtnSave').onclick = async () => {
+      if (!state.currentFile) return;
+      const content = document.getElementById('cursorEditor').value;
+      const res = await fetch('/api/cursor/write', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ file: state.currentFile, content }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        state.currentContent = content;
+        toast('저장됨', data.judgment ? `판단: ${data.judgment.source}` : '');
+      } else {
+        toast('저장 실패', data.error || '', 'err');
+      }
+    };
+
+    // ---- 인라인 편집 (⌘K) ----
+    const inline = document.getElementById('cursorInline');
+    const inlineInput = document.getElementById('cursorInlineInput');
+    document.getElementById('cursorBtnInline').onclick = () => {
+      inline.classList.toggle('visible');
+      if (inline.classList.contains('visible')) inlineInput.focus();
+    };
+    document.getElementById('cursorInlineClose').onclick = () => inline.classList.remove('visible');
+    document.getElementById('cursorInlineApply').onclick = async () => {
+      if (!state.currentFile) return;
+      const instruction = inlineInput.value;
+      if (!instruction) return;
+      const res = await fetch('/api/cursor/edit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ file: state.currentFile, instruction }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        document.getElementById('cursorEditor').value = data.content;
+        state.currentContent = data.content;
+        inline.classList.remove('visible');
+        toast('편집 적용', data.judgment ? `${data.judgment.source}` : '');
+      } else {
+        toast('편집 실패', data.error || '', 'err');
+      }
+    };
+
+    // ---- 채팅 (@참조) ----
+    const chatInput = document.getElementById('cursorChatInput');
+    const chatMessages = document.getElementById('cursorChatMessages');
+
+    function addMsg(role, text) {
+      const div = document.createElement('div');
+      div.className = `cursor-msg ${role}`;
+      div.textContent = text;
+      chatMessages.appendChild(div);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    chatInput.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const text = chatInput.value.trim();
+      if (!text) return;
+      chatInput.value = '';
+      addMsg('user', text);
+
+      const refs = [...text.matchAll(/@([^\s]+)/g)].map(m => m[1]);
+      const cleanText = text.replace(/@[^\s]+/g, '').trim();
+
+      const res = await fetch('/api/cursor/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ message: cleanText || text, files: refs }),
+      });
+      const data = await res.json();
+      if (data.ok) addMsg('assistant', data.reply);
+      else addMsg('assistant', `오류: ${data.error}`);
+    });
+
+    // ---- 터미널 명령 생성 ----
+    document.getElementById('cursorTermGen').onclick = async () => {
+      const instruction = document.getElementById('cursorTermInput').value.trim();
+      if (!instruction) return;
+      const res = await fetch('/api/cursor/terminal', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ instruction }),
+      });
+      const data = await res.json();
+      const out = document.getElementById('cursorTermOutput');
+      if (data.ok) {
+        out.textContent = data.command;
+        out.style.color = 'var(--go)';
+      } else {
+        out.textContent = `차단됨: ${data.error}`;
+        out.style.color = 'var(--danger)';
+      }
+    };
+
+    document.getElementById('cursorTermCopy').onclick = () => {
+      const out = document.getElementById('cursorTermOutput');
+      navigator.clipboard.writeText(out.textContent || '');
+      toast('명령 복사됨');
+    };
+
+    // ---- 초기화 ----
+    loadTree();
+  </script>
+</body>
+</html>
