@@ -16,6 +16,88 @@ A future where people have more room to stand together, rather than a future tha
 
 ---
 
+## Quick start
+
+Requirements: **Node.js >= 18.17** (see `package.json` → `engines`).
+
+```bash
+# 1) Install dependencies
+npm install
+
+# 2) (optional) copy env template — the app runs with no keys in simulated mode
+cp .env.example .env
+
+# 3) Run the server (serves the page plus WebSocket on /ws)
+npm start            # http://localhost:8080
+
+# During development (auto-restart on change)
+npm run dev
+
+# One-click: local LLM + server together (loads a local model, then the app)
+npm run up
+```
+
+Useful switches:
+
+- `JEV_MODE=sim` (default) — simulated session, no external API calls.
+- `JEV_MODE=llm` — the agent's spoken lines come from an OpenAI-compatible endpoint.
+- `JEV_MODE=full` — real judge / LLM / ASR / TTS adapters (see `server/adapters.js`).
+- `SKIP_LOCAL=1 npm run up` — cloud only, no local LLM.
+- Tests: `npm test` (unit + i18n + wav utils + session), `npm run test:smoke`.
+
+---
+
+## Project structure
+
+```
+openjavis/
+├─ server/            Node server (Express + ws)
+│  ├─ index.js        Entry: REST + /ws session, static serving at :8080
+│  ├─ session.js      Call-session protocol / event stream (sim + real)
+│  ├─ settings.js     Settings & health payloads (/api/settings, /api/health)
+│  ├─ profiles.js     Persona list under the orb (/api/profiles)
+│  ├─ adapters.js     Jev judge / LLM / ASR / TTS adapter wiring
+│  ├─ adapters/       Individual provider adapters (toonstore, LLM, etc.)
+│  ├─ cursor.js       Code-edit / chat / terminal API routes
+│  ├─ audio.js        Audio helpers
+│  ├─ lyra_tts.py     TTS helper (Python)
+│  └─ qwen3_tts_server.py  Qwen3-TTS HTTP server (Python)
+├─ public/            Front-end (no build step)
+│  ├─ index.html      Main page (orb UI, persona cards)
+│  ├─ client.js       Browser client: WS handling + UI logic
+│  ├─ island.js       Presence / Island layer
+│  ├─ settings.js     Settings form
+│  ├─ personas.js     Persona definitions
+│  ├─ i18n.js         UI localization strings
+│  ├─ wav-utils.js    WAV encode/decode helpers
+│  └─ style.css       Styles
+├─ apps/web/          Web app shell (separate entry)
+├─ src/
+│  └─ ProfitSplitter.sol   Profit-distribution smart contract draft (BNB testnet)
+├─ test/
+│  ├─ ProfitSplitter.t.sol Solidity test for the splitter
+│  └─ *.mjs                Smoke / ASR integration tests
+├─ scripts/           Helper scripts (local LLM, TTS setup, probes, flashing)
+├─ firmware/esp32/    ESP32 firmware (see firmware/esp32/README.md)
+└─ docs/              Design notes (dual-LLM routing, TTS setup, go-live)
+```
+
+### Main endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | Main page (`public/index.html`) |
+| GET | `/api/profiles` | Persona list shown under the orb |
+| GET | `/api/health` | Ready / provider snapshot |
+| GET | `/api/settings` | Setup form descriptor |
+| WS | `/ws` | Call session (see `server/session.js`) |
+
+### Smart contract
+
+The distribution promise is mirrored in `src/ProfitSplitter.sol`: confirmed stablecoin net profit is split across the fixed ratios, with recipients changeable only by the multi-signature owner. **It must be audited before any real funds are deposited**, and it does not (and cannot) prove the truthfulness of net profit — that is an accounting responsibility.
+
+---
+
 ## An alternative for many opportunities, not a few AIs
 
 We want to build a different path from the large operators led by OpenAI, Anthropic, and Elon Musk's AI businesses. The standard of competition is not only model size. Who decides direction, who shares the results, and who bears the cost of change should also be the standard of competition.

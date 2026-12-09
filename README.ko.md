@@ -16,6 +16,88 @@ AI가 일부 업무를 대체하고 일자리의 변화를 일으킬 수 있다�
 
 ---
 
+## 빠른 시작 (Quick start)
+
+필요 환경: **Node.js >= 18.17** (`package.json` → `engines` 참고).
+
+```bash
+# 1) 의존성 설치
+npm install
+
+# 2) (선택) 환경 템플릿 복사 — 시뮬레이션 모드에서는 키 없이도 실행됩니다
+cp .env.example .env
+
+# 3) 서버 실행 (페이지 제공 + /ws WebSocket)
+npm start            # http://localhost:8080
+
+# 개발 중 (파일 변경 시 자동 재시작)
+npm run dev
+
+# 원클릭: 로컬 LLM을 함께 기동한 뒤 서버 실행
+npm run up
+```
+
+주요 옵션:
+
+- `JEV_MODE=sim` (기본) — 외부 API 호출 없이 시뮬레이션 세션으로 동작합니다.
+- `JEV_MODE=llm` — 에이전트 발화를 OpenAI 호환 엔드포인트에서 받아옵니다.
+- `JEV_MODE=full` — 실제 judge / LLM / ASR / TTS 어댑터를 사용합니다 (`server/adapters.js`).
+- `SKIP_LOCAL=1 npm run up` — 로컬 LLM 없이 클라우드만 사용.
+- 테스트: `npm test` (유닛 + i18n + wav 유틸 + 세션), `npm run test:smoke`.
+
+---
+
+## 코드 구조 (Project structure)
+
+```
+openjavis/
+├─ server/            Node 서버 (Express + ws)
+│  ├─ index.js        엔트리: REST + /ws 세션, :8080 정적 제공
+│  ├─ session.js      통화 세션 프로토콜 / 이벤트 스트림 (시뮬 + 실제)
+│  ├─ settings.js     설정·헬스 페이로드 (/api/settings, /api/health)
+│  ├─ profiles.js     오브 아래 페르소나 목록 (/api/profiles)
+│  ├─ adapters.js     Jev judge / LLM / ASR / TTS 어댑터 연결
+│  ├─ adapters/       개별 프로바이더 어댑터 (toonstore, LLM 등)
+│  ├─ cursor.js       코드 편집 / 채팅 / 터미널 API 라우트
+│  ├─ audio.js        오디오 헬퍼
+│  ├─ lyra_tts.py     TTS 헬퍼 (Python)
+│  └─ qwen3_tts_server.py  Qwen3-TTS HTTP 서버 (Python)
+├─ public/            프런트엔드 (빌드 단계 없음)
+│  ├─ index.html      메인 페이지 (오브 UI, 페르소나 카드)
+│  ├─ client.js       브라우저 클라이언트: WS 처리 + UI 로직
+│  ├─ island.js       Presence / Island 레이어
+│  ├─ settings.js     설정 폼
+│  ├─ personas.js     페르소나 정의
+│  ├─ i18n.js         UI 다국어 문자열
+│  ├─ wav-utils.js    WAV 인코딩/디코딩 헬퍼
+│  └─ style.css       스타일
+├─ apps/web/          웹 앱 셸 (별도 엔트리)
+├─ src/
+│  └─ ProfitSplitter.sol   수익 분배 스마트컨트랙트 초안 (BNB 테스트넷)
+├─ test/
+│  ├─ ProfitSplitter.t.sol 스플리터 Solidity 테스트
+│  └─ *.mjs                스모크 / ASR 통합 테스트
+├─ scripts/           헬퍼 스크립트 (로컬 LLM, TTS 설치, 프로브, 펌웨어 플래시)
+├─ firmware/esp32/    ESP32 펌웨어 (firmware/esp32/README.md 참고)
+└─ docs/              설계 노트 (듀얼 LLM 라우팅, TTS 설정, go-live)
+```
+
+### 주요 엔드포인트
+
+| Method | Path | 용도 |
+|---|---|---|
+| GET | `/` | 메인 페이지 (`public/index.html`) |
+| GET | `/api/profiles` | 오브 아래 표시되는 페르소나 목록 |
+| GET | `/api/health` | 준비/프로바이더 상태 스냅샷 |
+| GET | `/api/settings` | 설정 폼 기술자 |
+| WS | `/ws` | 통화 세션 (`server/session.js` 참고) |
+
+### 스마트컨트랙트
+
+배분 약속은 `src/ProfitSplitter.sol`에 반영되어 있습니다. 확정된 스테이블코인 순이익을 고정 비율로 나누고, 수신 주소는 다중서명 소유자만 변경할 수 있습니다. **실제 자금을 넣기 전 반드시 감사(Audit)를 받아야 하며**, 컨트랙트는 순이익의 진실성을 증명하지 못합니다 — 그 책임은 회계에 있습니다.
+
+---
+
 ## 소수의 AI가 아니라, 다수의 기회를 위한 대안
 
 OpenAI, Anthropic, 일론 머스크가 이끄는 AI 사업들과 같은 거대 사업자와 다른 길을 만들고자 합니다. 경쟁의 기준은 모델의 크기만이 아닙니다. 누가 방향을 결정하고, 누가 성과를 나누며, 변화의 비용을 누가 감당하는지도 경쟁의 기준이어야 합니다.
