@@ -1,0 +1,27 @@
+# openjavis.privseai.com — openlive-cu 브리지 노출
+#
+# 525(Site Not Configured) 원인: 이 vhost 가 origin Caddy 에 아예 없었음.
+# 이 블록을 넣으면 Caddy 가 Let's Encrypt 인증서를 자동 발급한다.
+openjavis.privseai.com {
+    encode zstd gzip
+
+    # 헬퍼/브리지 상태 (인증 불필요)
+    handle /health {
+        reverse_proxy 127.0.0.1:8787
+    }
+
+    # 컴퓨터 제어 API (브리지가 Bearer 토큰 검증)
+    handle /cu {
+        reverse_proxy 127.0.0.1:8787
+    }
+
+    # 나머지: OpenLive 웹 앱이 떠 있는 포트로 (예: 8433). 없으면 502.
+    handle {
+        reverse_proxy 127.0.0.1:8433
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+    }
+}
