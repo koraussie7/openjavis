@@ -15,6 +15,8 @@ type RemoteState = {
   /** 접속(technician) 측 — Rust ol-remote 가 보고한다. */
   connecting?: boolean;
   target?: string;
+  /** "gui" = 화면이 보이는 원격 제어, "headless" = 통계만 */
+  mode?: string;
 };
 
 const post = (path: string) => fetch(`/api/remote/${path}`, { method: "POST" }).then((r) => r.json());
@@ -115,12 +117,12 @@ function ConnectForm({ engine }: { engine: RemoteState }) {
       const res = await fetch("/api/remote/join", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id, password: pw || undefined, seconds: 180 }),
+        body: JSON.stringify({ id, password: pw || undefined, seconds: 180, mode: "gui" }),
       });
       const data = await res.json();
       if (!res.ok) { setNote(data.error || "접속에 실패했습니다"); return; }
       setJoined(true);
-      setNote(`접속 중 · 대상 ${data.target ?? id} · ${data.connecting ? "연결됨" : "연결 중…"}`);
+      setNote(`접속 중 · 대상 ${data.target ?? id} · ${data.mode === "gui" ? "화면 창 열림" : "연결됨"}`);
     } catch (e) { setNote(String(e)); }
     finally { setBusy(false); }
   }
