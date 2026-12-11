@@ -23,6 +23,7 @@ const ENDPOINTS: { id: string; path: string; crate: string; what: string }[] = [
   { id: "voice", path: "/api/voice/engines", crate: "ol-core", what: "음성 엔진 후보 (TTS/VAD/STT)" },
   { id: "remote-state", path: "/api/remote/state", crate: "ol-remote", what: "Slipstream 상태" },
   { id: "remote-info", path: "/api/remote/info", crate: "ol-remote", what: "Slipstream 정보" },
+  { id: "acp-engines", path: "/api/acp/engines", crate: "ol-acp", what: "ACP 엔진 (moltis/codex/claude)" },
 ];
 
 type LiveState = "idle" | "connecting" | "open" | "closed" | "error";
@@ -152,6 +153,8 @@ export function RustBackendSettings() {
         </p>
       </Section>
 
+      <AcpEngines />
+
       <Section id="rust-crates" title="포팅된 크레이트" desc="이 앱이 기대는 Rust 표면. 각 항목은 openlive-rs 저장소의 크레이트 하나에 대응합니다.">
         <ul className="divide-y divide-border text-sm">
           {[
@@ -172,5 +175,75 @@ export function RustBackendSettings() {
         </ul>
       </Section>
     </>
+  );
+}
+
+/** ACP 엔진 — moltis / codex / claude 는 모두 같은 ACP(JSON-RPC 2.0 over stdio)를 말한다.
+ *  설정 › Rust backend 에서 엔진이 설치돼 있는지, 실제로 핸드셰이크가 되는지 확인한다.
+ *  프로브는 initialize + session/new 만 하고 프롬프트를 보내지 않으므로 과금이 없다. */
+type Engine = { id: string; name: string; program: string; installed: boolean };
+type ProbeResult = { ok: boolean; engine: string; name: string; sessionId?: string; ms?: number; error?: string };
+
+function AcpEngines() {
+  const [engines, setEngines] = useState<Engine[] | null>(null);
+  const [results, setResults] = useState<Record<string, ProbeResult | "running">>({});
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetch(`${BASE}/api/acp/engines`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => { if (alive) setEngines(d.engines ?? []); })
+      .catch((e) => { if (alive) setErr(String(e)); });
+    return () => { alive = false; };
+  }, []);
+
+  const probe = useCallback(async (id: string) => {
+    setResults((r) => ({ ...r, [id]: "running" }));
+    try {
+      const res = await fetch(`${BASE}/api/acp/probe`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ engine: id }),
+      });
+      const data: ProbeResult = await res.json().catch(() => ({}) as ProbeResult);
+      setResults((r) => ({ ...r, [id]: data }));
+    } catch (e) {
+      setResults((r) => ({ ...r, [id]: { ok: false, engine: id, name: id, error: String(e) } }));
+    }
+  }, []);
+
+  return (
+    <Section
+      id="rust-acp"
+      title="ACP 에이전트"
+      desc="moltis / codex / claude 는 모두 같은 ACP(JSON-RPC over stdio)를 말합니다. 연결 테스트는 initialize + session/new 만 하고 프롬프트를 보내지 않습니다(과금 없음)."
+    >
+      {err && <p className="text-xs text-red-600">엔진 목록을 못 읽었다: {err}</p>}
+      {!engines && !err && <p className="text-xs text-muted-foreground">불러오는 중…</p>}
+      <ul className="divide-y divide-border">
+        {(engines ?? []).map((e) => {
+          const r = results[e.id];
+          return (
+            <li key={e.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${!e.installed ? "bg-muted-foreground/40" : r === "running" ? "bg-amber-500" : r?.ok ? "bg-emerald-500" : r ? "bg-red-500" : "bg-sky-500"}`} />
+              <span className="font-medium">{e.name}</span>
+              <code className="font-mono text-xs text-muted-foreground">{e.program}</code>
+              {!e.installed && <span className="text-xs text-muted-foreground">미설치</span>}
+              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
+                {r === "running" ? "핸드셰이크 중…" : r ? (r.ok ? `${r.sessionId} · ${r.ms}ms` : r.error) : ""}
+              </span>
+              <button
+                className="rounded-md border border-border px-2 py-0.5 text-xs disabled:opacity-40"
+                disabled={!e.installed || r === "running"}
+                onClick={() => probe(e.id)}
+              >
+                연결 테스트
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
   );
 }
