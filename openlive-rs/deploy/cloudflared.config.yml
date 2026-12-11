@@ -1,0 +1,21 @@
+tunnel: 41356255-4b71-4cb0-89f2-789964b95374
+credentials-file: /Users/brianyeon/.cloudflared/41356255-4b71-4cb0-89f2-789964b95374.json
+ingress:
+  - hostname: golive.wiki
+    service: http://127.0.0.1:8080
+  - hostname: api.golive.wiki
+    service: http://127.0.0.1:4000
+  - hostname: www.golive.wiki
+    service: http://127.0.0.1:8080
+  - hostname: openjavis.golive.wiki
+    service: http://127.0.0.1:8008
+  # Rust 서버(통합본 openlive-rs) — /rust/* 접두사만 ol-server(8899)로.
+  # 경로 규칙이 호스트 규칙보다 먼저 와야 한다(cloudflared 는 첫 매칭을 쓴다).
+  - hostname: openjavis.privseai.com
+    path: ^/rust(/|$)
+    service: http://127.0.0.1:8899
+  - hostname: openjavis.privseai.com
+    service: http://127.0.0.1:3000
+  - hostname: openlive.golive.wiki
+    service: http://127.0.0.1:8789
+  - service: http_status:404

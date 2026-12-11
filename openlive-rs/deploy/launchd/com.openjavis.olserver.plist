@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.user.openjavis.olserver</string>
+	<!-- 통합본(openlive-rs)의 Rust 서버. openjavis.privseai.com/rust/* 를 처리한다.
+	     Tunnel: ~/.cloudflared/config.yml 의 path ^/rust(/|$) 규칙 → 127.0.0.1:8899 -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/brianyeon/openjavis_rust/openlive-rs/target/debug/ol-server</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/Users/brianyeon/openjavis_rust/openlive-rs</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/brianyeon</string>
+		<key>PORT</key>
+		<string>8899</string>
+		<key>RUST_LOG</key>
+		<string>info</string>
+		<!-- /rust/live 의 WebSocket Origin 허용 목록. 비우면 localhost 만 통과한다. -->
+		<key>OPENLIVE_PUBLIC_ORIGINS</key>
+		<string>openjavis.privseai.com,openjavis.golive.wiki</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/Users/brianyeon/Library/Logs/openjavis/olserver.out.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/brianyeon/Library/Logs/openjavis/olserver.err.log</string>
+</dict>
+</plist>

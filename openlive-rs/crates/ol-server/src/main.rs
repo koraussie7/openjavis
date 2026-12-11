@@ -108,6 +108,16 @@ impl AppState {
 async fn health() -> Json<Health> {
     Json(Health { ok: true })
 }
+/// 공개(/rust/health)용 — 이 응답이 오면 요청이 TS 앱이 아니라 **Rust 서버**에 닿은 것이다.
+async fn health_public() -> Json<Value> {
+    Json(serde_json::json!({
+        "ok": true,
+        "server": "ol-server (rust)",
+        "crate": env!("CARGO_PKG_NAME"),
+        "version": env!("CARGO_PKG_VERSION"),
+        "routes": ["/rust/health", "/rust/api/*", "/rust/live"],
+    }))
+}
 
 async fn providers(State(s): State<Arc<AppState>>) -> Json<Vec<Provider>> {
     Json(s.providers.clone())
@@ -187,15 +197,56 @@ async fn live_ws(
     headers: axum::http::HeaderMap,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
+    live_ws_with(ws, headers, q, None)
+}
+
+/// 공개 경유(/rust/live) — **도메인 호스트**에서 온 브라우저도 받는다.
+///
+/// ol-live 의 `upgrade_allowed` 는 로컬 개발 기준으로 localhost 계열만 허용한다.
+/// 공개 엔드포인트는 그대로 쓰면 403 이므로, 허용 호스트를 `OPENLIVE_PUBLIC_ORIGINS`
+/// (쉼표 구분, 예: `openjavis.privseai.com`)로 명시적으로 넓힌다. 비어 있으면
+/// 공개 Origin 은 거부되고 localhost 만 통과한다(기본값 = 안전한 쪽).
+fn live_ws_with(
+    ws: WebSocketUpgrade,
+    headers: axum::http::HeaderMap,
+    q: std::collections::HashMap<String, String>,
+    allowed_origin: Option<&str>,
+) -> axum::response::Response {
     let secret = std::env::var("OPENLIVE_SECRET").unwrap_or_default();
     let hdr_secret = headers.get("x-openlive-secret").and_then(|v| v.to_str().ok());
     let origin = headers.get("origin").and_then(|v| v.to_str().ok());
-    if !upgrade_allowed(&secret, hdr_secret, q.get("token").map(String::as_str), origin) {
+    let public_host_ok = match (allowed_origin, origin) {
+        (Some(_), Some(o)) => origin_host_in_env(o),
+        _ => false,
+    };
+    if !public_host_ok
+        && !upgrade_allowed(&secret, hdr_secret, q.get("token").map(String::as_str), origin)
+    {
         return (StatusCode::FORBIDDEN, "forbidden").into_response();
     }
     let chat_id = q.get("chat").cloned().unwrap_or_default();
     let device = q.get("device").map(String::as_str) == Some("1");
     ws.on_upgrade(move |socket| live_loop(socket, chat_id, device))
+}
+
+/// `OPENLIVE_PUBLIC_ORIGINS` 에 나열된 호스트와 Origin 의 호스트를 비교한다.
+fn origin_host_in_env(origin: &str) -> bool {
+    let host = match origin.split("://").nth(1).and_then(|r| r.split('/').next()) {
+        Some(h) => h.split(':').next().unwrap_or(h),
+        None => return false,
+    };
+    std::env::var("OPENLIVE_PUBLIC_ORIGINS")
+        .map(|list| list.split(',').map(str::trim).any(|h| !h.is_empty() && h.eq_ignore_ascii_case(host)))
+        .unwrap_or(false)
+}
+
+/// 공개 경유 WS — 핸들러 이름은 라우트 표에서 읽기 쉽게 따로 둔다.
+async fn live_ws_public(
+    ws: WebSocketUpgrade,
+    headers: axum::http::HeaderMap,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> impl IntoResponse {
+    live_ws_with(ws, headers, q, Some("public"))
 }
 
 async fn live_loop(mut socket: WebSocket, chat_id: String, device: bool) {
@@ -259,6 +310,20 @@ pub fn app(state: AppState) -> Router {
         .route("/agents", get(agents))
         .route("/flow/config", get(flow_config))
         .route("/voice/engines", get(voice_engines))
+        // ── 공개 경유(openjavis.privseai.com/rust/*) 전용 프리픽스 ──────────────
+        // Cloudflare Tunnel 은 호스트 단위로만 업스트림을 고른다. 그래서 TS 앱(:3000)과
+        // 같은 호스트를 공유하려면 경로 접두사가 필요하다. `/rust` 접두사만 이 서버가
+        // 받고, 나머지 경로는 전부 :3000 의 Next 앱이 처리한다.
+        // (Tunnel 설정: ~/.cloudflared/config.yml 의 path 규칙 참고)
+        .route("/rust/health", get(health_public))
+        .route("/rust/api/providers", get(providers))
+        .route("/rust/api/settings", get(settings))
+        .route("/rust/api/agents", get(agents))
+        .route("/rust/api/flow/config", get(flow_config))
+        .route("/rust/api/voice/engines", get(voice_engines))
+        .route("/rust/api/remote/state", get(remote_state))
+        .route("/rust/api/remote/info", get(remote_info))
+        .route("/rust/live", get(live_ws_public))
         .fallback(not_yet_ported)
         .layer(CorsLayer::permissive())
         .with_state(s)
