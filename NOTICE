@@ -1,0 +1,17 @@
+OpenJavis / OpenLive Rust
+=========================
+
+본 프로젝트의 코드는 MIT 라이선스입니다 (LICENSE 참조).
+
+서드파티 구성요소
+----------------
+- Slipstream Remote (https://github.com/Psychronic-Games/Slipstream-Remote)
+  License: MIT
+  사용 방식: 사용자 디바이스에서 **별도 프로세스**(`slipstream`)로 실행하며,
+             본 저장소의 코드에 링크하거나 소스를 포함하지 않습니다.
+             원격 지원 기능의 실행 엔진으로만 사용합니다.
+
+- moltis (ACP 에이전트)
+  License: MIT (https://www.moltis.org — 2026-12-09 확인)
+  사용 방식: `moltis acp` 프로세스를 JSON-RPC over stdio 로 제어.
+             코드는 포함하지 않습니다.

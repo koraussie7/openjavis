@@ -1,0 +1,29 @@
+# agentring — relay(axum) + daemon. 독립 workspace 다.
+# 루트 workspace 와 합칠 수 없는 이유: axum 0.8 / reqwest / sqlx / jsonwebtoken 을 쓰는데
+# 루트 workspace 는 axum 0.7 · tower-http 0.5 다. 한 lockfile 에 두 axum 을 둘 수 없다.
+# 현재 핸들러는 전부 "ok" 문자열 스텁이므로, 실제 구현 시 루트와 버전을 통일할지 결정할 것.
+[workspace]
+
+[package]
+name = "agentring-relay"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "agentring-relay"
+path = "src/relay/main.rs"
+
+[[bin]]
+name = "agentring-daemon"
+path = "src/daemon/main.rs"
+
+[dependencies]
+axum = "0.8.9"
+jsonwebtoken = "12.0.0"
+reqwest = "0.13.5"
+serde = "1.0.230"
+serde_json = "1.0.157"
+sqlx = { version = "0.9.1", features = ["sqlite"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
+tower-http = "0.7.1"
+uuid = "1.29.3"

@@ -1,0 +1,31 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# openlive-cu — 컴퓨터 제어 헬퍼의 독립 workspace.
+#
+# 이 폴더는 저장소 루트의 통합 workspace에 **흡수되지 않는다**(루트 Cargo.toml 의
+# exclude 목록에 있다). 이유는 scripts/build.cjs 가 `cwd` 를 이 폴더로 잡고
+# `target/` 를 직접 읽기 때문이고, 루트 workspace에 넣는 순간 산출물 위치가
+# 루트 target/ 으로 옮겨가 빌드 스크립트가 깨진다.
+#
+# 그래서 크레이트 추가·버전 변경은 **이 파일에서** 한다. 루트 Cargo.toml 에
+# openlive-cu 크레이트를 다시 등록하지 말 것.
+# ─────────────────────────────────────────────────────────────────────────────
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/platform-macos", "crates/platform-windows", "crates/platform-linux", "crates/helper"]
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+[workspace.dependencies]
+openlive-cu-core = { path = "crates/core" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+base64 = "0.23.1"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+interprocess = "2.4.4"
+libc = "0.2"
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"

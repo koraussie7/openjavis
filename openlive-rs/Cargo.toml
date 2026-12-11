@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# OpenLive 통합 workspace — 서버/계약(ol-*) + 네이티브(ol-input, openlive-cu)
+#
+#  crates/ol-*  : OpenLive 앱과 대화하는 Rust 서버·프로토콜 크레이트 (MIT)
+#  native/      : OS 네이티브 코드 (Apache-2.0). ol-input 은 여기 멤버이고,
+#                 openlive-cu 는 자체 workspace 로 exclude 되어 있다(아래 주석).
+#
+#  native/ol-input 은 napi cdylib 이므로 `cargo build --workspace` 가 아니라
+#  `cargo build -p ol-input` (또는 `cd native/ol-input && npm run build`) 로 만든다.
+#  계약·배포 이유: 루트 AGENTS.md 의 "통합 경고" 절을 먼저 읽어라.
+# ─────────────────────────────────────────────────────────────────────────────
+members = [
+  "crates/ol-core",
+  "crates/ol-live",
+  "crates/ol-acp",
+  "crates/ol-remote",
+  "crates/ol-server",
+  "native/ol-input",
+]
+
+# tools/agentring 은 axum 0.8 / reqwest / sqlx / jsonwebtoken 을 쓰므로 이 workspace
+# 의 axum 0.7·tower-http 0.5 와 한 lockfile 에 공존할 수 없다. 별도 workspace 로 둔다
+# (tools/agentring/Cargo.toml 이 자체 [workspace] 를 가지며, 현재는 스텁).
+exclude = [
+  # 자체 workspace — scripts/build.cjs 가 cwd 를 이 폴더로 잡고 target/ 를 읽는다.
+  # 루트 workspace 에 넣으면 산출물 위치가 바뀌어 네이티브 빌드가 깨진다.
+  "native/openlive-cu",
+  # axum 0.8 / reqwest / sqlx / jsonwebtoken — 위 workspace 의 axum 0.7·tower-http 0.5 와
+  # 한 lockfile 에 공존할 수 없다(현재는 핸들러 전부 "ok" 인 스텁).
+  "tools/agentring",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false   # native/* 가 publish=false 를 상속해야 하므로 workspace 기본값으로 둔다
+
+[workspace.dependencies]
+# ── 서버·프로토콜 (crates/ol-*) ─────────────────────────────────────────────
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "process", "io-util"] }
+axum = { version = "0.7", features = ["ws"] }
+tower-http = { version = "0.5", features = ["cors", "trace"] }
+tower = { version = "0.5", features = ["util"] }
+futures-util = "0.3"
+
+# openlive-cu 의 크레이트 의존성은 native/openlive-cu/Cargo.toml (자체 workspace) 에 있다.
+
+[profile.release]
+lto = true
+strip = "symbols"

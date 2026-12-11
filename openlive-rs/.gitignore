@@ -1,0 +1,8 @@
+target/
+dist/
+*.node
+**/.next/
+.DS_Store
+native/openlive-cu/target/
+tools/agentring/target/
+native/ol-input/ol-input.*.node
