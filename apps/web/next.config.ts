@@ -39,7 +39,7 @@ const CSP = [
   "frame-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   // onnxruntime-web + vad-web load their wasm-loader scripts from jsdelivr.
-  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${DEV_EVAL} blob: https://cdn.jsdelivr.net`,
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${DEV_EVAL} blob: https://cdn.jsdelivr.net https://static.cloudflareinsights.com`,
 ].join("; ");
 
 const config: NextConfig = {
