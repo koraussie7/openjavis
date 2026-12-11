@@ -21,6 +21,7 @@ import { MemoryClearAll, MemorySettings } from "./MemorySettings";
 import { AboutSettings } from "./AboutSettings";
 import { PrivacySettings } from "./PrivacySettings";
 import { RemoteSettings } from "./RemoteSettings";
+import { RustBackendSettings } from "./RustBackend";
 import { FlowSettings } from "@/components/flow/FlowSettings";
 import { modeCopy } from "@/components/flow/ModeSwitch";
 import { useFocusTrap } from "@/lib/useFocusTrap";
@@ -45,6 +46,7 @@ export const SECTIONS = [
   { id: "voice", label: "Voice", sub: "Language, voice, pace", desc: "How OpenLive hears and speaks, in every mode.", icon: AudioWaveform, Comp: VoiceSettings, group: "Voice", shared: true },
   { id: "engine", label: "Speech engine", sub: "VAD · STT · TTS", desc: "Your whole voice pipeline runs on-device. Nothing here leaves your machine.", icon: Cpu, Comp: PipelineSettings, group: "Voice", shared: true },
   { id: "remote", label: "Remote support", sub: "Help someone, or be helped", desc: "Let someone you trust see your screen and drive your machine for a while — or help them. Runs through Slipstream.", icon: Link2, Comp: RemoteSettings, group: "App" },
+  { id: "rust", label: "Rust backend", sub: "Status, live protocol", desc: "The Rust server behind this app: which endpoints answer, and whether the live protocol comes up.", icon: Cpu, Comp: RustBackendSettings, group: "App", wide: true },
   { id: "privacy", label: "Privacy", sub: "Anonymous usage", desc: "What OpenLive shares about its own use.", icon: ShieldCheck, Comp: PrivacySettings, group: "App", desktop: true },
   { id: "about", label: "About", sub: "Version, links", desc: "Version, your data and links.", icon: Info, Comp: AboutSettings, group: "App" },
 ] as const satisfies readonly Sec[];
