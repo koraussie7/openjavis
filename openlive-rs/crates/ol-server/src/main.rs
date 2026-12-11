@@ -10,15 +10,16 @@
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, Query, State},
     http::StatusCode,
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use ol_core::{AgentInfo, FlowConfig, Health, Provider, Settings};
-use ol_acp::{AcpCommand, AcpRunner};
+use ol_acp::{AcpClient, AcpCommand, AcpRunner};
 use ol_remote::RemoteHost;
 use ol_live::{LiveSession, EchoRunner, upgrade_allowed, parse_client_msg, encode};
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 
@@ -41,65 +42,33 @@ pub struct AppState {
 
 impl AppState {
     /// 계약 확정용 기본값 — 필드 존재/타입을 UI 와 맞춘다.
+    /// 계약 기본값 — **golden/*.json 을 그대로 읽는다**.
+    ///
+    /// 이전에는 여기서 anthropic 하나짜리 목록을 손으로 적었는데, 그 값이 실제
+    /// UI 응답(golden)과 어긋나 있었다(UI: openrouter, 여기: anthropic).
+    /// 계약의 진본은 golden 이므로 복사본을 두지 않고 그대로 파싱한다.
+    /// golden 파일은 컴파일 시점에 include_str! 로 박히므로 런타임 파일 의존은 없다.
     pub fn contract_default() -> Self {
+        fn golden<T: serde::de::DeserializeOwned>(name: &str) -> T {
+            let raw = match name {
+                "health.json" => include_str!("../../../golden/health.json"),
+                "providers.json" => include_str!("../../../golden/providers.json"),
+                "settings.json" => include_str!("../../../golden/settings.json"),
+                "agents.json" => include_str!("../../../golden/agents.json"),
+                "flow_config.json" => include_str!("../../../golden/flow_config.json"),
+                "voice_engines.json" => include_str!("../../../golden/voice_engines.json"),
+                other => panic!("unknown golden {other}"),
+            };
+            serde_json::from_str(raw)
+                .unwrap_or_else(|e| panic!("golden/{name} 가 스키마와 맞지 않는다: {e}"))
+        }
         Self {
-            health: Health { ok: true },
-            providers: vec![Provider {
-                id: "anthropic".into(),
-                name: "Anthropic".into(),
-                kind: "anthropic".into(),
-                key_last4: "".into(),
-                has_key: false,
-                is_default: true,
-            }],
-            settings: Settings {
-                live_effort: "medium".into(),
-                live_provider_id: "anthropic".into(),
-                live_model: "claude-sonnet-4-5".into(),
-                default_agent: "".into(),
-                default_agent_model: "".into(),
-                default_agent_effort: "".into(),
-                cohere_key: String::new(),
-                extra: Default::default(),
-            },
-            agents: vec![
-                AgentInfo {
-                    id: "codex".into(),
-                    label: "Codex".into(),
-                    installed: false,
-                    cred_state: "none".into(),
-                    version: "".into(),
-                    wizard: true,
-                    login_command: "".into(),
-                    can_install: true,
-                    install_command: "npm install -g @openai/codex".into(),
-                    can_uninstall: false,
-                    can_logout: false,
-                    can_update: false,
-                    hidden: false,
-                    sessions: "".into(),
-                    home: "".into(),
-                },
-                AgentInfo {
-                    id: "claude".into(),
-                    label: "Claude Code".into(),
-                    installed: false,
-                    cred_state: "none".into(),
-                    version: "".into(),
-                    wizard: true,
-                    login_command: "claude auth login".into(),
-                    can_install: true,
-                    install_command: "npm install -g @anthropic-ai/claude-code".into(),
-                    can_uninstall: true,
-                    can_logout: true,
-                    can_update: true,
-                    hidden: false,
-                    sessions: "~/.claude".into(),
-                    home: "".into(),
-                },
-            ],
-            flow: FlowConfig { config: Value::Null },
-            voice_engines: Value::Array(vec![]),
+            health: golden("health.json"),
+            providers: golden("providers.json"),
+            settings: golden("settings.json"),
+            agents: golden("agents.json"),
+            flow: golden("flow_config.json"),
+            voice_engines: golden("voice_engines.json"),
             remote: std::sync::Arc::new(RemoteHost::new()),
         }
     }
@@ -143,6 +112,137 @@ async fn voice_engines(State(s): State<Arc<AppState>>) -> Json<Value> {
 // MIT: slipstream 을 **프로세스로 실행**할 뿐 링크하지 않는다.
 async fn remote_state(State(s): State<Arc<AppState>>) -> Json<ol_remote::RemoteState> {
     Json(s.remote.state().await)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ACP 에이전트 (ol-acp)
+//
+// moltis / codex / claude 는 모두 같은 ACP(JSON-RPC 2.0 over stdio)를 말한다.
+// 엔진별 프로토콜 코드가 아니라 "어떤 프로그램을 띄우는가"만 다르다.
+// ─────────────────────────────────────────────────────────────────────────────
+fn acp_engine_defs() -> Vec<(&'static str, &'static str, &'static str, Vec<&'static str>)> {
+    vec![
+        ("moltis", "Moltis", "moltis", vec!["acp"]),
+        ("codex", "Codex (ACP)", "codex-acp", vec![]),
+        ("claude-code", "Claude Code (ACP)", "claude-agent-acp", vec![]),
+    ]
+}
+
+/// 실행 파일의 **절대경로**를 찾는다. launchd 아래에서는 PATH 가 좁아
+/// `Command::new("moltis")` 가 ENOENT 로 실패한다(설치는 돼 있는데 spawn 이 안 되는 이유).
+/// 그래서 PATH 조회로 끝내지 않고 절대경로를 돌려준다.
+fn resolve_program(program: &str) -> Option<String> {
+    if program.contains('/') {
+        return std::path::Path::new(program).is_file().then(|| program.to_string());
+    }
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    let home = std::env::var("HOME").unwrap_or_default();
+    for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+        dirs.push(std::path::PathBuf::from(d));
+    }
+    dirs.push(std::path::PathBuf::from(format!("{home}/.local/bin")));
+    dirs.push(std::path::PathBuf::from(format!("{home}/.cargo/bin")));
+    dirs.into_iter()
+        .map(|d| d.join(program))
+        .find(|p| p.is_file())
+        .map(|p| p.display().to_string())
+}
+
+fn program_available(program: &str) -> bool {
+    resolve_program(program).is_some()
+}
+
+#[allow(dead_code)]
+fn program_available_legacy(program: &str) -> bool {
+    if program.contains('/') {
+        return std::path::Path::new(program).is_file();
+    }
+    if std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    ["/opt/homebrew/bin", "/usr/local/bin"]
+        .iter()
+        .map(|d| format!("{d}/{program}"))
+        .chain([format!("{home}/.local/bin/{program}")])
+        .any(|p| std::path::Path::new(&p).is_file())
+}
+
+/// ACP 를 말하는 엔진 목록 + 설치 여부.
+async fn acp_engines() -> Json<Value> {
+    let engines: Vec<Value> = acp_engine_defs()
+        .into_iter()
+        .map(|(id, name, program, args)| {
+            json!({
+                "id": id,
+                "name": name,
+                "program": program,
+                "args": args,
+                "installed": program_available(program),
+            })
+        })
+        .collect();
+    Json(json!({ "engines": engines, "protocol": "acp/1" }))
+}
+
+#[derive(Deserialize)]
+struct AcpProbeBody {
+    engine: String,
+    #[serde(default)]
+    cwd: Option<String>,
+}
+
+/// 엔진 하나로 ACP 핸드셰이크만 해본다: spawn -> initialize -> session/new -> 종료.
+/// 모델을 부르지 않으므로 과금이 발생하지 않는다.
+async fn acp_probe(Json(body): Json<AcpProbeBody>) -> Response {
+    let Some((_, name, program, args)) = acp_engine_defs().into_iter().find(|d| d.0 == body.engine) else {
+        return (StatusCode::BAD_REQUEST, "unknown engine").into_response();
+    };
+    if !program_available(program) {
+        return Json(json!({
+            "ok": false, "engine": body.engine, "name": name,
+            "error": format!("{program} 를 찾을 수 없다"),
+        }))
+        .into_response();
+    }
+    let Some(resolved) = resolve_program(program) else {
+        return Json(json!({
+            "ok": false, "engine": body.engine, "name": name,
+            "error": format!("{program} 를 찾을 수 없다"),
+        }))
+        .into_response();
+    };
+    let cmd = AcpCommand::new(&resolved, args.into_iter().map(String::from).collect());
+    let cwd = body.cwd.unwrap_or_else(|| {
+        std::env::current_dir()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| ".".into())
+    });
+    let t0 = std::time::Instant::now();
+    match AcpClient::spawn(&cmd).await {
+        Ok(mut c) => match c.handshake(&cwd).await {
+            Ok(session_id) => Json(json!({
+                "ok": true, "engine": body.engine, "name": name,
+                "sessionId": session_id, "ms": t0.elapsed().as_millis() as u64,
+            }))
+            .into_response(),
+            Err(e) => Json(json!({
+                "ok": false, "engine": body.engine, "name": name,
+                "error": format!("handshake 실패: {e}"),
+            }))
+            .into_response(),
+        },
+        Err(e) => Json(json!({
+            "ok": false, "engine": body.engine, "name": name,
+            "error": format!("spawn 실패: {e}"),
+        }))
+        .into_response(),
+    }
 }
 
 async fn remote_info(State(s): State<Arc<AppState>>) -> impl IntoResponse {
@@ -330,6 +430,10 @@ pub fn app(state: AppState) -> Router {
         .route("/rust/api/remote/stop", post(remote_stop))
         .route("/rust/api/remote/join", post(remote_join))
         .route("/rust/api/remote/leave", post(remote_leave))
+        // ── ACP 에이전트 (ol-acp) — moltis / codex / claude ────────────────────
+        // 설정 › Rust backend 탭의 "ACP 에이전트" 섹션과 대응한다.
+        .route("/rust/api/acp/engines", get(acp_engines))
+        .route("/rust/api/acp/probe", post(acp_probe))
         .route("/rust/live", get(live_ws_public))
         .fallback(not_yet_ported)
         .layer(CorsLayer::permissive())
@@ -388,10 +492,42 @@ mod tests {
 
     #[tokio::test]
     async fn agents_include_codex_and_claude() {
+        // 계약(golden/agents.json)의 id 는 "claude-code" 다. 여기서 "claude" 를
+        // 기대하던 시절이 있었는데, 그건 hand-written 기본값 기준이었다.
         let (_, v) = body_json(app(AppState::contract_default()), "/api/agents").await;
         let ids: Vec<_> = v.as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap().to_string()).collect();
-        assert!(ids.contains(&"codex".to_string()));
-        assert!(ids.contains(&"claude".to_string()));
+        assert!(ids.contains(&"codex".to_string()), "agents: {ids:?}");
+        assert!(ids.contains(&"claude-code".to_string()), "agents: {ids:?}");
+    }
+
+    #[tokio::test]
+    async fn acp_engines_list_moltis() {
+        // moltis 는 ol-acp 의 기본 엔진이다. UI 가 이 목록으로 엔진을 고른다.
+        let (_, v) = body_json(app(AppState::contract_default()), "/rust/api/acp/engines").await;
+        let ids: Vec<_> = v["engines"].as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap().to_string()).collect();
+        assert!(ids.contains(&"moltis".to_string()), "engines: {ids:?}");
+        assert_eq!(v["protocol"], "acp/1");
+    }
+
+    #[tokio::test]
+    async fn acp_probe_rejects_unknown_engine() {
+        let req = Request::builder().method("POST").uri("/rust/api/acp/probe")
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"engine":"nope"}"#)).unwrap();
+        let res = app(AppState::contract_default()).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn providers_match_the_golden_contract() {
+        // 회귀 방지: /api/providers 가 golden/providers.json 과 같은 kind 를 내야 한다.
+        // 예전에는 기본값이 anthropic 하드코딩이라 실제 UI(openrouter)와 어긋났다.
+        let (_, v) = body_json(app(AppState::contract_default()), "/api/providers").await;
+        let kinds: Vec<_> = v.as_array().unwrap().iter().map(|p| p["kind"].as_str().unwrap().to_string()).collect();
+        let golden: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../golden/providers.json")).unwrap();
+        let expected: Vec<String> = golden.iter().map(|p| p["kind"].as_str().unwrap().to_string()).collect();
+        assert_eq!(kinds, expected);
     }
 
     #[tokio::test]

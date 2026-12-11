@@ -294,6 +294,15 @@ impl AcpClient {
         }
     }
 
+    /// initialize → session/new 까지만. **프롬프트를 보내지 않는다**(과금/부작용 없음).
+    ///
+    /// UI 의 "연결 테스트"가 이걸 쓴다: 엔진이 설치돼 있고 ACP 를 말하는지만 확인한다.
+    /// 반환값은 새 세션 id.
+    pub async fn handshake(&mut self, cwd: &str) -> std::io::Result<String> {
+        self.call("initialize", json!({"protocolVersion":1,"clientCapabilities":{}}), |_| {}).await?;
+        let new = self.call("session/new", json!({"cwd": cwd, "mcpServers": []}), |_| {}).await?;
+        Ok(new.get("sessionId").and_then(|s| s.as_str()).unwrap_or_default().to_string())
+    }
     /// initialize → session/new → session/prompt. 프롬프트 중 업데이트를 순서대로 콜백.
     pub async fn prompt_turn(
         &mut self,
