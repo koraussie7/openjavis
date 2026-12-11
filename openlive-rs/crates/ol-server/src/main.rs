@@ -11,7 +11,7 @@ use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, Query, State},
     http::StatusCode,
     response::IntoResponse,
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use ol_core::{AgentInfo, FlowConfig, Health, Provider, Settings};
@@ -323,6 +323,13 @@ pub fn app(state: AppState) -> Router {
         .route("/rust/api/voice/engines", get(voice_engines))
         .route("/rust/api/remote/state", get(remote_state))
         .route("/rust/api/remote/info", get(remote_info))
+        // ── 원격 제어 명령 (TS 앱의 /api/remote/* 프록시가 호출한다) ─────────────
+        // UI: apps/web/src/components/settings/RemoteSettings.tsx
+        // 프록시: apps/web/src/app/api/remote/{start,stop,join,leave}/route.ts
+        .route("/rust/api/remote/start", post(remote_start))
+        .route("/rust/api/remote/stop", post(remote_stop))
+        .route("/rust/api/remote/join", post(remote_join))
+        .route("/rust/api/remote/leave", post(remote_leave))
         .route("/rust/live", get(live_ws_public))
         .fallback(not_yet_ported)
         .layer(CorsLayer::permissive())
