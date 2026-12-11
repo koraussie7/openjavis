@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.user.openjavis.edgetts</string>
+	<!-- MS Edge TTS 를 OpenLive TTS 계약(POST /synthesize -> {wav_b64})에 맞춘 서버.
+	     실측 RTF 0.24~0.35 로 이 Mac 에서 유일하게 실시간보다 빠른 TTS.
+	     agent 는 MOSS_NANO_TTS_URL(기본 127.0.0.1:9092)로 이 서버를 본다. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/brianyeon/CodeGPT/jev-interaction-clone-2/.tts-venv/bin/python</string>
+		<string>/Users/brianyeon/.openjavis/tts/edge_tts_server.py</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/Users/brianyeon/.openjavis/tts</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>EDGE_TTS_PORT</key>
+		<string>9092</string>
+		<key>EDGE_TTS_VOICE</key>
+		<string>ko-KR-SunHiNeural</string>
+		<key>EDGE_TTS_LANG</key>
+		<string>ko</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/Users/brianyeon/Library/Logs/openjavis/edgetts.out.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/brianyeon/Library/Logs/openjavis/edgetts.err.log</string>
+</dict>
+</plist>
