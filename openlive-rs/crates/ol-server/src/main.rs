@@ -8,6 +8,7 @@
 //! 목표: UI 가 바라보는 응답 형태를 **골든 데이터와 동일**하게 제공한다.
 //! 이 단계에서는 저장소/모델 호출을 아직 하지 않고, 계약(스키마)만 확정한다.
 mod routes_contract;
+mod routes_voice;
 
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, Query, State},
@@ -540,6 +541,14 @@ pub fn app(state: AppState) -> Router {
         //   `apps/web/src/app/api/**` 가 `${AGENT}/voice/profiles` 처럼 호출하고
         //   `AGENT` 에 에이전트 주소를 넣기 때문이다. `/rust/api/` 만 있으면
         //   Next 프록시가 501 을 받는다(실측으로 확인).
+        // /voice/tts · /stt · /models — E4 engine 연동 (routes_voice.rs).
+        // 접두사 없는 Node 호환 경로와 /rust/api 둘 다 등록한다(WP2.1 규칙).
+        .route("/voice/tts", post(routes_voice::tts))
+        .route("/voice/stt", post(routes_voice::stt))
+        .route("/voice/models", get(routes_voice::models))
+        .route("/rust/api/voice/tts", post(routes_voice::tts))
+        .route("/rust/api/voice/stt", post(routes_voice::stt))
+        .route("/rust/api/voice/models", get(routes_voice::models))
         .route("/voice/profiles", get(routes_contract::voice_profiles))
         .route("/voice/perf", get(routes_contract::voice_perf))
         .route("/voice/addressee", get(routes_contract::voice_addressee))
