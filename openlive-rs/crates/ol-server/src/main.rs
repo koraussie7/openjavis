@@ -533,8 +533,27 @@ pub fn app(state: AppState) -> Router {
         // 설정 › Rust backend 탭의 "ACP 에이전트" 섹션과 대응한다.
         .route("/rust/api/acp/engines", get(acp_engines))
         .route("/rust/api/acp/probe", post(acp_probe))
-        // ── 조회 계약 라우트 13종 (routes_contract.rs) ────────────────────────
+        // ── 조회 계약 라우트 14종 (routes_contract.rs) ────────────────────────
         // golden/api/*.json 실측 스냅샷을 그대로 재생한다. 동적 값은 TODO 표시됨.
+        //
+        // ★ Node 호환 경로(접두사 없음)가 **반드시** 함께 있어야 한다.
+        //   `apps/web/src/app/api/**` 가 `${AGENT}/voice/profiles` 처럼 호출하고
+        //   `AGENT` 에 에이전트 주소를 넣기 때문이다. `/rust/api/` 만 있으면
+        //   Next 프록시가 501 을 받는다(실측으로 확인).
+        .route("/voice/profiles", get(routes_contract::voice_profiles))
+        .route("/voice/perf", get(routes_contract::voice_perf))
+        .route("/voice/addressee", get(routes_contract::voice_addressee))
+        .route("/voice/voiceprint", get(routes_contract::voice_voiceprint))
+        .route("/voice/jev/status", get(routes_contract::voice_jev_status))
+        .route("/agents/models", get(routes_contract::agents_models))
+        .route("/agents/sessions", get(routes_contract::agents_sessions))
+        .route("/connectors", get(routes_contract::connectors))
+        .route("/skills", get(routes_contract::skills))
+        .route("/capabilities", get(routes_contract::capabilities))
+        .route("/edits", get(routes_contract::edits))
+        .route("/memory", get(routes_contract::memory))
+        .route("/computer/permissions", get(routes_contract::computer_permissions))
+        .route("/reminders", get(routes_contract::reminders))
         .route("/rust/api/voice/profiles", get(routes_contract::voice_profiles))
         .route("/rust/api/voice/perf", get(routes_contract::voice_perf))
         .route("/rust/api/voice/addressee", get(routes_contract::voice_addressee))
@@ -659,6 +678,44 @@ mod tests {
         assert_eq!(v["owner"], "E2");
         assert!(v["golden"].as_str().unwrap().starts_with("golden/api/"));
         assert_eq!(v["path"], "/api/chats/x");
+    }
+
+    /// ★ Node 호환 경로가 **이중 등록**되어야 한다.
+    ///
+    /// `apps/web/src/app/api/**` 는 `${AGENT}/memory` 처럼 접두사 없이 호출한다.
+    /// `/rust/api/memory` 만 있으면 Next 프록시가 501 을 받는다(실측).
+    #[tokio::test]
+    async fn node_compat_paths_are_alias_of_rust_api() {
+        for (compat, rust) in [
+            ("/memory", "/rust/api/memory"),
+            ("/skills", "/rust/api/skills"),
+            ("/capabilities", "/rust/api/capabilities"),
+            ("/connectors", "/rust/api/connectors"),
+            ("/edits", "/rust/api/edits"),
+            ("/reminders", "/rust/api/reminders"),
+            ("/voice/profiles", "/rust/api/voice/profiles"),
+            ("/voice/perf", "/rust/api/voice/perf"),
+            ("/voice/addressee", "/rust/api/voice/addressee"),
+            ("/voice/voiceprint", "/rust/api/voice/voiceprint"),
+            ("/voice/jev/status", "/rust/api/voice/jev/status"),
+            ("/computer/permissions", "/rust/api/computer/permissions"),
+        ] {
+            let (a, b) = (app(AppState::contract_default()), app(AppState::contract_default()));
+            let (sa, va) = body_json(a, compat).await;
+            let (sb, vb) = body_json(b, rust).await;
+            assert_eq!(sa, StatusCode::OK, "{compat} 는 200 이어야 한다(Next 프록시 호환)");
+            assert_eq!(sa, sb, "{compat} vs {rust} 상태코드");
+            assert_eq!(va, vb, "{compat} vs {rust} 본문");
+        }
+    }
+
+    /// 쿼리 파라미터가 양쪽 경로에서 동일하게 동작해야 한다.
+    #[tokio::test]
+    async fn agent_query_works_on_compat_path() {
+        let (s1, v1) = body_json(app(AppState::contract_default()), "/agents/models?agent=claude-code").await;
+        let (s2, v2) = body_json(app(AppState::contract_default()), "/rust/api/agents/models?agent=claude-code").await;
+        assert_eq!(s1, StatusCode::OK);
+        assert_eq!((s1, v1), (s2, v2));
     }
 
     /// 경로별 owner 판정 — voice/skills/connectors 는 E4, agents/live 는 E3.
