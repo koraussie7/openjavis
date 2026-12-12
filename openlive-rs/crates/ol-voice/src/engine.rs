@@ -22,7 +22,35 @@
 ///
 /// Node 원본(`services/agent/src/voice/routes.ts`)이 클라이언트에서 16kHz mono s16le 를
 /// 보내도록 규정한다. WAV 가 오면 헤더에서 읽은 값을 우선한다.
-pub const STT_SAMPLE_RATE: u32 = 16_000;
+pub use crate::resample::STT_SAMPLE_RATE;
+
+/// 바이트가 raw **f32 LE** PCM 인지 판별한다.
+///
+/// Node/웹은 항상 f32 를 보낸다(`pcmFromBytes`: `new Float32Array(bytes.buffer)`).
+/// 그런데 s16le 도 4의 배수일 수 있어 길이만으로는 구분할 수 없다.
+/// 그래서 **값의 분포**를 본다:
+///
+/// - f32 [-1,1] 오디오를 s16le 로 해석하면 각 i16 이 -32768..32767 범위를 넓게 흩어진다
+/// - 반대로 s16le 오디오를 f32 로 해석하면 대부분 **비정상 float**(NaN/Inf/1e30)이 된다
+///
+/// 판정: 앞부분 256샘플을 f32 로 읽어 **유한하고 |x| <= 1.5** 인 비율이 95% 이상이면 f32.
+pub fn looks_like_f32_pcm(bytes: &[u8]) -> bool {
+    if bytes.len() < 16 || bytes.len() % 4 != 0 {
+        return false;
+    }
+    let n = (bytes.len() / 4).min(256);
+    let mut ok = 0usize;
+    for i in 0..n {
+        let b = &bytes[i * 4..i * 4 + 4];
+        let v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        // NaN 비교는 항상 false 이므로 is_finite 로 먼저 거른다.
+        if v.is_finite() && v.abs() <= 1.5 {
+            ok += 1;
+        }
+    }
+    // 전부 0 인 버퍼는 f32/s16le 어느 쪽으로 읽어도 무음이므로 f32 로 취급해도 무해하다.
+    ok * 100 >= n * 95
+}
 
 use std::sync::Mutex;
 
@@ -226,11 +254,19 @@ impl ol_core::VoiceEngineProvider for VoiceEngine {
         Box::pin(async move {
             #[cfg(feature = "sherpa")]
             if let Some(stt) = &self.sherpa_stt {
-                // ★ /voice/stt 는 **raw PCM**(16kHz mono s16le)을 보낸다.
-                //   hound 로 항상 디코딩하면 "RIFF 헤더 없음" 에러가 난다.
-                //   먼저 WAV 시그니처를 확인하고, 아니면 raw 로 해석한다.
+                // ★ 입력 형식은 **세 가지**가 올 수 있다.
+                //
+                //   1. WAV (RIFF) — 파일 업로드/디버깅용
+                //   2. raw **f32 LE** — **Node/웹의 실제 계약**
+                //      (`services/agent/src/voice/pcm.ts`: `new Float32Array(bytes.buffer)`)
+                //   3. raw s16le — 외부 도구/스크립트
+                //
+                // 2번이 기본이다. s16le 로 잘못 읽으면 샘플 수가 절반이 되고 파형이
+                // 완전히 깨져 STT 정확도가 0 이 된다(실제로 그렇게 구현돼 있었다).
                 let (sample_rate, samples) = if audio.starts_with(b"RIFF") {
                     sherpa_backend::decode_wav_to_samples(&audio)?
+                } else if looks_like_f32_pcm(&audio) {
+                    (STT_SAMPLE_RATE, crate::resample::f32le_bytes_to_samples(&audio))
                 } else {
                     (STT_SAMPLE_RATE, sherpa_backend::pcm_s16le_to_samples(&audio))
                 };
@@ -530,6 +566,69 @@ mod tests {
                 "사유 접두어 필요: {e}"
             ),
         }
+    }
+
+    /// ★ 회귀 방지: Node/웹은 **f32** 를 보낸다. s16le 로 읽으면 파형이 깨진다.
+    #[test]
+    fn detects_f32_pcm_from_node() {
+        // Node `pcmFromBytes`: Float32Array.buffer 를 그대로 보낸다.
+        let mut bytes = Vec::new();
+        for i in 0..512 {
+            let v = ((i as f32) * 0.01).sin() * 0.5; // [-0.5, 0.5]
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        assert!(looks_like_f32_pcm(&bytes), "f32 오디오를 f32 로 인식해야 한다");
+    }
+
+    #[test]
+    fn detects_s16le_pcm_not_mistaken_for_f32() {
+        // s16le 오디오(진폭 큰 사인파)를 f32 로 읽으면 대부분 비정상 float 이 된다.
+        let mut bytes = Vec::new();
+        for i in 0..1024 {
+            let v = (((i as f64) * 0.05).sin() * 20000.0) as i16;
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        assert!(!looks_like_f32_pcm(&bytes), "s16le 를 f32 로 오판하면 안 된다");
+    }
+
+    #[test]
+    fn silence_is_treated_as_f32() {
+        // 전부 0 은 어느 쪽으로 읽어도 무음이므로 f32 로 취급해도 무해.
+        assert!(looks_like_f32_pcm(&vec![0u8; 2048]));
+    }
+
+    #[test]
+    fn odd_length_is_not_f32() {
+        assert!(!looks_like_f32_pcm(&[0u8; 4095]));
+        assert!(!looks_like_f32_pcm(&[0u8; 8]));
+    }
+
+    #[test]
+    fn wav_header_is_not_mistaken_for_f32_pcm() {
+        // 실제 16비트 PCM WAV 바이트로 만든다(헤더만 0 으로 채우면 '전부 0' 이라
+        // f32/s16 구분이 무의미해져 테스트가 무의미해진다 — 실제로 그렇게 틀렸었다).
+        //
+        // RIFF .... WAVE fmt 16 PCM(1) mono 16kHz | data <n>
+        let sample_rate: u32 = 16_000;
+        let data: Vec<i16> = (0..2048).map(|i| (((i as f64) * 0.05).sin() * 20000.0) as i16).collect();
+        let data_bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&((36 + data_bytes.len()) as u32).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());      // fmt chunk size
+        wav.extend_from_slice(&1u16.to_le_bytes());       // PCM
+        wav.extend_from_slice(&1u16.to_le_bytes());       // mono
+        wav.extend_from_slice(&sample_rate.to_le_bytes());
+        wav.extend_from_slice(&(sample_rate * 2).to_le_bytes()); // byte rate
+        wav.extend_from_slice(&2u16.to_le_bytes());       // block align
+        wav.extend_from_slice(&16u16.to_le_bytes());      // bits
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data_bytes.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&data_bytes);
+
+        // WAV 는 RIFF 로 먼저 분기되므로 이 휴리스틱은 s16le 로 판정해야 한다.
+        assert!(!looks_like_f32_pcm(&wav), "실제 WAV 본문을 f32 로 오판하면 안 된다");
     }
 
     /// raw PCM 디코딩 — `/voice/stt` 가 WAV 없이 동작하려면 필수.

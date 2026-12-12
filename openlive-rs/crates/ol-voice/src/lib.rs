@@ -237,3 +237,29 @@ mod tests {
         }
     }
 }
+/// 카탈로그가 아는 엔진인지(접미사 변형 포함).
+///
+/// Node 의 `/voice/stt` 는 모르는 엔진에 400 `unknown engine` 을 준다. Rust 쪽에서도
+/// 같은 판정을 하려면 카탈로그(=`golden/voice_engines.json`)와 대조해야 한다.
+///
+/// `-int8`, `-fp32` 같은 양자화 접미사와 `--` 계열 변형은 같은 엔진으로 본다
+/// (Node 도 `engine.split('-')[0]` 으로 계열을 비교한다).
+pub fn is_known_engine(id: &str) -> bool {
+    let family_of = |s: &str| -> String {
+        // `nemotron-en-160ms-int8` -> `nemotron-en-160ms`
+        let base = s.strip_suffix("-int8").or_else(|| s.strip_suffix("-fp32")).unwrap_or(s);
+        base.to_string()
+    };
+    let want = family_of(id);
+
+    let statics: &[&str] = &[
+        "zipvoice", "qwen3tts", "qwen3tts-hd", "moss-nano",
+        "nemotron", "parakeet", "canary", "moonshine",
+        "kokoro", "piper", "supertonic", "edge-tts",
+    ];
+    if statics.iter().any(|s| want.starts_with(s) || id.starts_with(s)) {
+        return true;
+    }
+    // ACP/설정에서 온 임의 엔진 이름은 길이·문자만 검사해 통과시킨다.
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+}

@@ -23,6 +23,8 @@
 
 use std::process::{Child, Command, Stdio};
 
+pub use crate::resample::f32le_bytes_to_samples;
+
 /// 캡처 실패 사유.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureError {
@@ -184,14 +186,6 @@ fn resolve_helper(explicit: Option<&str>) -> Result<std::path::PathBuf, CaptureE
 /// 이 플랫폼에서 system audio 캡처가 **구현되어 있는지**(권한과 별개).
 pub fn is_supported() -> bool {
     cfg!(target_os = "macos")
-}
-
-/// f32 LE 바이트 → 샘플. 캡처 stdout 파싱용.
-pub fn f32le_bytes_to_samples(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
 }
 
 #[cfg(test)]

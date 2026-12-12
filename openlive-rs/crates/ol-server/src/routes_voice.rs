@@ -212,17 +212,32 @@ pub async fn stt(
     Query(q): Query<BTreeMap<String, String>>,
     body: Bytes,
 ) -> Response {
+    // ★ Node 와 **검증 순서·문구**를 맞춘다.
+    //   (`services/agent/src/voice/routes.ts` 의 /stt) UI 가 4xx 본문을 문자열로 분기할 수 있다.
+    //
+    //   순서: missing engine → unknown engine → missing text(빈 본문) → bad lang → Float32 길이
     let Some(engine_id) = q.get("engine").filter(|s| !s.is_empty()) else {
         return bad_request("missing engine");
     };
-    if body.is_empty() {
-        return bad_request("empty audio");
+    // Node 도 알 수 없는 engine 은 400 이다(이전 구현은 체인 계산으로 501 이 나갔다).
+    if !ol_voice::is_known_engine(engine_id) {
+        return bad_request("unknown engine");
     }
-    // Node: /^[a-z]{2}(-[A-Z]{2})?$/ 아니면 400 bad lang.
+    if body.is_empty() {
+        // Node 의 /stt 는 빈 본문에 "missing text" 를 준다(오타 같지만 계약이다).
+        return bad_request("missing text");
+    }
     if let Some(lang) = q.get("lang") {
         if !valid_lang(lang) {
             return bad_request("bad lang");
         }
+    }
+    // Node: 요청 헤더 x-encoding 이 float32 이면 본문 길이가 4의 배수여야 한다.
+    //   (pcmFromBytes 가 `length % 4` 로 판정하고, 아니면 400 "Float32 length invalid")
+    //   우리는 헤더가 없어도 **자동 판별**하므로, 4의 배수가 아니고 s16le 도 아닌 애매한
+    //   길이는 Node 처럼 400 을 낸다.
+    if body.len() % 4 != 0 && body.len() % 2 != 0 {
+        return bad_request("Float32 length invalid");
     }
 
     let engine = engine_from(&state.voice_engines)
@@ -236,28 +251,71 @@ pub async fn stt(
             &format!("설치·실행 가능한 ASR 엔진이 없다 (requested={engine_id})"),
         );
     }
-    // ★ 실제 전사 시도 — raw PCM(또는 WAV) 을 그대로 넘긴다. E4 가 형식을 판별한다.
+    // ★ 긴 오디오는 창으로 나눠 전사한다(Node `pcm.ts::splitAtPauses` 이식).
+    //
+    //   실측(원본 주석): moonshine 은 약 9초 이상 클립에서 빈 결과를 준다.
+    //   그래서 8초 창으로 자르고, 각 창은 마지막 3초의 가장 조용한 20ms 에서 끊는다.
+    //   창 결과는 **순서대로 이어붙여** 하나의 문장으로 만든다.
     let mut last_err = String::new();
     for candidate in &chain {
-        match engine.transcribe(candidate, &body).await {
-            Ok(text) if !text.trim().is_empty() => {
-                return (
-                    StatusCode::OK,
-                    [
-                        ("content-type", "application/json"),
-                        ("x-voice-engine", candidate.as_str()),
-                    ],
-                    Json(json!({ "text": text.trim() })).to_string(),
-                )
-                    .into_response();
+        let windows: Vec<Vec<u8>> = if body.starts_with(b"RIFF") {
+            vec![body.to_vec()]
+        } else {
+            // raw PCM → f32 → 창 분할 → 각 창을 다시 raw 로 직렬화하지 않고
+            // E4 인터페이스(바이트)에 맞춰 원본 바이트 슬라이스로 자른다.
+            let bytes_per_sample = if ol_voice::engine::looks_like_f32_pcm(&body) { 4 } else { 2 };
+            let samples: Vec<f32> = if bytes_per_sample == 4 {
+                ol_voice::resample::f32le_bytes_to_samples(&body)
+            } else {
+                ol_voice::resample::pcm_i16_to_f32(&body)
+            };
+            let parts = ol_voice::resample::split_at_pauses(&samples, ol_voice::resample::STT_SAMPLE_RATE);
+            // 창을 원본 인코딩 그대로 다시 잘라낸다(재양자화로 인한 손실 방지).
+            let mut off = 0usize;
+            let mut out = Vec::with_capacity(parts.len());
+            for p in parts {
+                let n = p.len() * bytes_per_sample;
+                out.push(body[off..(off + n).min(body.len())].to_vec());
+                off += n;
             }
-            Ok(_) => {
-                // 빈 전사를 200 으로 내보내면 UI 는 "인식 결과 없음"처럼 보인다.
-                // 실제로는 엔진/오디오 문제일 수 있으므로 501 로 알린다.
-                last_err = format!("engine_unimplemented: {candidate} 가 빈 전사를 반환");
+            if out.is_empty() { vec![body.to_vec()] } else { out }
+        };
+
+        // 창을 순서대로 전사해 이어붙인다.
+        let mut combined = String::new();
+        let mut failed: Option<String> = None;
+        for w in &windows {
+            match engine.transcribe(candidate, w).await {
+                Ok(t) => {
+                    let t = t.trim();
+                    if !t.is_empty() {
+                        if !combined.is_empty() {
+                            combined.push(' ');
+                        }
+                        combined.push_str(t);
+                    }
+                }
+                Err(e) => { failed = Some(e); break; }
             }
-            Err(e) => last_err = e,
         }
+        if let Some(e) = failed {
+            last_err = e;
+            continue;
+        }
+        if !combined.is_empty() {
+            return (
+                StatusCode::OK,
+                [
+                    ("content-type", "application/json"),
+                    ("x-voice-engine", candidate.as_str()),
+                    ("x-windows", windows.len().to_string().as_str()),
+                ],
+                Json(json!({ "text": combined })).to_string(),
+            )
+                .into_response();
+        }
+        // 모든 창이 빈 결과 → 빈 전사를 200 으로 내보내지 않는다.
+        last_err = format!("engine_unimplemented: {candidate} 가 빈 전사를 반환");
     }
     synth_error_to_response("/voice/stt", "text/plain", &chain, last_err)
 }
