@@ -41,7 +41,13 @@ impl RemoteTts {
         &self.cfg
     }
 
+    /// 인증 + 터널 헤더를 붙인다.
+    ///
+    /// `ngrok-skip-browser-warning` 은 **ngrok 무료 터널의 브라우저 interstitial** 을 건너뛴다.
+    /// 이 헤더가 없으면 HTML 경고 페이지가 오거나 403 이 나서 오디오 파싱이 실패한다.
+    /// 일반 서버는 이 헤더를 무시하므로 **항상 보내도 무해**하다.
     fn with_auth(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        let rb = rb.header("ngrok-skip-browser-warning", "true");
         match &self.cfg.token {
             Some(t) if !t.is_empty() => rb.bearer_auth(t),
             _ => rb,

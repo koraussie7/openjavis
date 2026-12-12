@@ -298,3 +298,61 @@ curl -X POST localhost:8899/voice/tts \
 
 음성 **프로필 등록**(`POST /voice/profile`)은 후속 작업이다. 지금은 서버 기본 화자 또는
 `promptText` 만 전달한다.
+
+## ngrok 으로 원격 GPU 연결 (Tailscale 없이)
+
+AnyDesk 등으로 Tailscale 설치가 막힌 환경에서, ngrok 무료 터널로 GPU 서버에 붙는 방법.
+
+### 1. Windows: 서버 실행 + 터널
+
+```powershell
+conda activate cosyvoice
+$env:COSY_TOKEN="<긴 임의 문자열>"
+python server.py                     # :8004
+
+# 다른 창
+ngrok http 8004
+#  Forwarding  https://abcd-1234.ngrok-free.app -> http://localhost:8004
+```
+
+### 2. Mac: 주소만 바꾼다
+
+```bash
+REMOTE_TTS_URL=https://abcd-1234.ngrok-free.app \
+REMOTE_TTS_TOKEN=<위 COSY_TOKEN> \
+DYLD_LIBRARY_PATH=$PWD/target/release ./ol-server
+```
+
+**코드 수정 불필요** — `remote_tts` 는 표준 HTTP multipart 를 쓴다.
+
+### 3. interstitial 경고 (구현 완료)
+
+ngrok 무료 터널은 브라우저에 경고 페이지를 띄운다. API 클라이언트가 이걸 받으면
+**HTML 을 오디오로 파싱**하려다 실패한다. `remote_client` 는 다음 헤더를 **항상** 보낸다:
+
+```
+ngrok-skip-browser-warning: true
+```
+
+일반 서버는 무시하므로 무해하다. 실측: 헤더 없으면 HTML, 있으면 정상 오디오.
+
+### 무료 플랜 한계 (실측 계산)
+
+| 항목 | 무료 |
+|---|---|
+| 대역폭 | **1 GB/월** |
+| HTTP 요청 | 20,000/월 |
+| 도메인 | 재시작마다 **변경** |
+| 1초 오디오(24kHz 16-bit) | 48 KB |
+| **대화 1회(왕복 10초+10초)** | **~1 MB** |
+| → 월 가능 대화 | **약 1,000회** |
+
+개발·테스트에는 충분하다. 실사용은 도메인 변경과 대역폭 때문에 불편하다.
+
+### 주의
+
+- **공개 터널이다.** `COSY_TOKEN` 없이 열지 마라(사용자 목소리가 오간다).
+- ngrok 계정에 **Basic Auth** 를 추가로 걸면 이중 보호가 된다.
+- 도메인이 바뀌면 `REMOTE_TTS_URL` 을 수정하고 서버를 재시작해야 한다.
+- 더 안정적인 대안: **SSH 포트포워딩**(`ssh -N -L 8004:localhost:8004 <host>`).
+  방화벽·터널·대역폭 제한이 모두 없고, `REMOTE_TTS_URL=http://127.0.0.1:8004` 로 끝난다.
