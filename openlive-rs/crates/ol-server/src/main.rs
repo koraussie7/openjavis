@@ -7,6 +7,8 @@
 //!
 //! 목표: UI 가 바라보는 응답 형태를 **골든 데이터와 동일**하게 제공한다.
 //! 이 단계에서는 저장소/모델 호출을 아직 하지 않고, 계약(스키마)만 확정한다.
+mod routes_contract;
+
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, Query, State},
     http::StatusCode,
@@ -455,10 +457,29 @@ async fn live_loop(mut socket: WebSocket, chat_id: String, device: bool) {
 }
 
 /// 아직 이식되지 않은 경로는 **명시적 501** — 조용히 404/빈 응답을 주지 않는다.
-async fn not_yet_ported() -> impl IntoResponse {
+/// 미구현 라우트 — E1 계약(`ol_core::pending::NotImplemented`) 형태를 그대로 쓴다.
+///
+/// 이전에는 `{"error":"not_ported_yet","phase":"P2"}` 였는데, 계약 이름(`not_implemented`)과
+/// 달라 E2 가 프록시 분기할 때 구분이 안 됐다. `owner`/`golden` 을 실어 **누가 무엇을
+/// 만들어야 하는지** 응답만 보고 알 수 있게 한다(PLAN §3).
+async fn not_yet_ported(req: axum::extract::Request) -> impl IntoResponse {
+    let path = req.uri().path().to_string();
+    let owner = if path.contains("/voice") || path.contains("/skills") || path.contains("/connectors") {
+        "E4"
+    } else if path.contains("/agents") || path.contains("/live") {
+        "E3"
+    } else {
+        "E2"
+    };
     (
         StatusCode::NOT_IMPLEMENTED,
-        Json(serde_json::json!({ "error": "not_ported_yet", "phase": "P2" })),
+        Json(serde_json::json!({
+            "error": "not_implemented",
+            "contract": "unknown",
+            "owner": owner,
+            "golden": format!("golden/api/{}", path.trim_start_matches('/').replace('/', "_")),
+            "path": path,
+        })),
     )
 }
 
@@ -512,6 +533,22 @@ pub fn app(state: AppState) -> Router {
         // 설정 › Rust backend 탭의 "ACP 에이전트" 섹션과 대응한다.
         .route("/rust/api/acp/engines", get(acp_engines))
         .route("/rust/api/acp/probe", post(acp_probe))
+        // ── 조회 계약 라우트 13종 (routes_contract.rs) ────────────────────────
+        // golden/api/*.json 실측 스냅샷을 그대로 재생한다. 동적 값은 TODO 표시됨.
+        .route("/rust/api/voice/profiles", get(routes_contract::voice_profiles))
+        .route("/rust/api/voice/perf", get(routes_contract::voice_perf))
+        .route("/rust/api/voice/addressee", get(routes_contract::voice_addressee))
+        .route("/rust/api/voice/voiceprint", get(routes_contract::voice_voiceprint))
+        .route("/rust/api/voice/jev/status", get(routes_contract::voice_jev_status))
+        .route("/rust/api/agents/models", get(routes_contract::agents_models))
+        .route("/rust/api/agents/sessions", get(routes_contract::agents_sessions))
+        .route("/rust/api/connectors", get(routes_contract::connectors))
+        .route("/rust/api/skills", get(routes_contract::skills))
+        .route("/rust/api/capabilities", get(routes_contract::capabilities))
+        .route("/rust/api/edits", get(routes_contract::edits))
+        .route("/rust/api/memory", get(routes_contract::memory))
+        .route("/rust/api/computer/permissions", get(routes_contract::computer_permissions))
+        .route("/rust/api/reminders", get(routes_contract::reminders))
         .route("/rust/live", get(live_ws_public))
         .fallback(not_yet_ported)
         .layer(CorsLayer::permissive())
@@ -608,10 +645,36 @@ mod tests {
         assert_eq!(kinds, expected);
     }
 
+    /// 미구현 라우트는 조용히 404 가 아니라 **501 + 자기설명 본문**을 내야 한다.
+    ///
+    /// E1 계약(`ol_core::pending::NotImplemented`)의 필드 이름을 따른다:
+    /// `error=not_implemented`, `owner`, `golden`, `path`.
+    /// (이전 이름은 `not_ported_yet` 이었는데 계약과 달라 E2 프록시가 구분하지 못했다.)
     #[tokio::test]
     async fn unported_is_501_not_silent() {
         let (st, v) = body_json(app(AppState::contract_default()), "/api/chats/x").await;
         assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
-        assert_eq!(v["error"], "not_ported_yet");
+        assert_eq!(v["error"], "not_implemented");
+        // 응답만 보고 "누가 무엇을 만들어야 하는지" 알 수 있어야 한다(PLAN §3).
+        assert_eq!(v["owner"], "E2");
+        assert!(v["golden"].as_str().unwrap().starts_with("golden/api/"));
+        assert_eq!(v["path"], "/api/chats/x");
+    }
+
+    /// 경로별 owner 판정 — voice/skills/connectors 는 E4, agents/live 는 E3.
+    #[tokio::test]
+    async fn unported_owner_is_routed_by_path() {
+        for (path, owner) in [
+            ("/api/chats/x", "E2"),
+            ("/voice/foo", "E4"),
+            ("/skills/foo", "E4"),
+            ("/connectors/x", "E4"),
+            ("/agents/x", "E3"),
+            ("/live/x", "E3"),
+        ] {
+            let (st, v) = body_json(app(AppState::contract_default()), path).await;
+            assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{path}");
+            assert_eq!(v["owner"], owner, "{path} 의 owner");
+        }
     }
 }
