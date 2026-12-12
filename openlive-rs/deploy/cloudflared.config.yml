@@ -14,8 +14,12 @@ ingress:
   - hostname: openjavis.privseai.com
     path: ^/rust(/|$)
     service: http://127.0.0.1:8899
+  # 컴퓨터 제어 브리지 — /cu 만 로컬 브리지(8789)로. /rust 규칙 다음, catch-all 앞.
   - hostname: openjavis.privseai.com
-    service: http://127.0.0.1:3000
+    path: ^/cu(/|$)
+    service: http://127.0.0.1:8789
+  - hostname: openjavis.privseai.com
+    service: http://127.0.0.1:3005
   - hostname: openlive.golive.wiki
     service: http://127.0.0.1:8789
   - service: http_status:404
