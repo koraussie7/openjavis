@@ -15,6 +15,7 @@ pub mod catalog;
 pub mod chain;
 pub mod capture;
 pub mod engine;
+pub mod mixer;
 pub mod resample;
 #[cfg(feature = "ort-tts")]
 pub mod ort_tts;
