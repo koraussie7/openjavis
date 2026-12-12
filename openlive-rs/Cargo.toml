@@ -49,6 +49,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "process", "io-util"] }
 axum = { version = "0.7", features = ["ws"] }
+# 원격 TTS 백엔드(Windows GPU 서버) 호출용.
+# reqwest 0.12 는 hyper 0.14 기반이라 axum 0.7 과 같은 lockfile 에 공존한다.
+# (tools/agentring 이 쓰던 reqwest 는 0.13/hyper 1.x — 그쪽은 별도 workspace 로 격리된 이유)
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
 tower-http = { version = "0.5", features = ["cors", "trace"] }
 tower = { version = "0.5", features = ["util"] }
 futures-util = "0.3"

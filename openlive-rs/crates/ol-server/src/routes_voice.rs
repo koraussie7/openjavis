@@ -72,6 +72,71 @@ fn not_implemented_detail(path: &str, contract: &str, reason: &str, detail: &str
         .into_response()
 }
 
+/// 원격 TTS 시도. **성공하면 응답을, 폴백해야 하면 None 을** 돌려준다.
+///
+/// 반환 `Some(Response)` 인 경우:
+///  * 200 + 오디오 (원격 성공)
+///  * 502 + 사유 (폴백 불가한 실패 — 인증 오류 등)
+async fn try_remote_tts(
+    remote: &crate::remote_client::RemoteTts,
+    body: &serde_json::Value,
+    text: &str,
+) -> Option<Response> {
+    use ol_voice::remote_tts::SpeechRequest;
+
+    let mut req = SpeechRequest::new(text);
+    // 프로필 기반 복제는 후속(별도 프로필 저장소 + `profileId`).
+    // 지금은 `promptText`/`language` 만 전달한다 — 프롬프트 오디오는 등록 API 가 생기면 붙인다.
+    if let Some(prompt_text) = body.get("promptText").and_then(|v| v.as_str()) {
+        req.prompt_text = Some(prompt_text.to_string());
+    }
+    if let Some(lang) = body.get("language").and_then(|v| v.as_str()) {
+        req.language = Some(lang.to_string());
+    }
+
+    match remote.speech(req).await {
+        Ok(audio) => {
+            let mut bytes = Vec::with_capacity(audio.samples.len() * 4);
+            for s in &audio.samples {
+                bytes.extend_from_slice(&s.to_le_bytes());
+            }
+            Some(
+                (
+                    StatusCode::OK,
+                    [
+                        ("content-type", "application/octet-stream"),
+                        ("x-sample-rate", audio.sample_rate.to_string().as_str()),
+                        ("x-encoding", "float32"),
+                        ("x-channels", "1"),
+                        ("x-voice-engine", "remote-gpu"),
+                    ],
+                    bytes,
+                )
+                    .into_response(),
+            )
+        }
+        Err(e) if e.should_fallback() => {
+            // 로컬로 계속 — 호출측이 x-tts-fallback 으로 인지할 수 있게 한다.
+            eprintln!("[voice] 원격 TTS 폴백({}): {e}", e.reason());
+            None
+        }
+        Err(e) => {
+            // 폴백해도 같은 문제(인증 등)가 재발하므로 명시적 오류.
+            Some(
+                (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({
+                        "error": "remote_tts_failed",
+                        "reason": e.reason(),
+                        "detail": e.to_string(),
+                    })),
+                )
+                    .into_response(),
+            )
+        }
+    }
+}
+
 /// f32 샘플 → LE 바이트(웹 `Float32Array` 와 동일 레이아웃).
 fn f32le_samples_to_bytes(samples: &[f32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(samples.len() * 4);
@@ -122,6 +187,17 @@ pub async fn tts(
             Vec::<u8>::new(),
         )
             .into_response();
+    }
+
+    // ★ 원격 GPU 백엔드(CosyVoice3 등)가 설정돼 있고 voiceProfileId 가 있으면 먼저 시도.
+    //
+    //   이유: 한국어 음성 복제는 CUDA 전제라 이 Mac 에서 불가능하다(issues/adopt-chatterbox.md).
+    //   원격이 실패하면 **로컬로 폴백**한다 — 대화가 멈추면 안 된다.
+    //   단, 조용히 다른 목소리로 대체하지 않고 x-tts-fallback 헤더로 알린다.
+    if let Some(remote) = state.remote_tts.clone() {
+        if let Some(resp) = try_remote_tts(&remote, &body, text).await {
+            return resp;
+        }
     }
 
     let engine = engine_from(&state.voice_engines)

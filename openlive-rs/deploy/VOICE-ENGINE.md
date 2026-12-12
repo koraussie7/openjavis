@@ -245,3 +245,56 @@ Joiner 가 없으면 whisper 로 폴백한다(다국어).
 `Nemotron 3.5 Streaming`(28개 언어)은 sherpa-onnx 1.11.5 에서도 구동 불가
 (`bpe_vocab` 요구, 배포본에 파일 없음). 자세한 기록은 `issues/spike-nemotron-35.md`.
 한국어는 위 zipformer 가 더 확실하다.
+
+## 원격 TTS 백엔드 (GPU 서버) — 한국어 음성 복제
+
+한국어 복제 모델(CosyVoice3, Chatterbox, MOSS)은 **CUDA 전제**다. 이 Mac(Intel x86_64)은
+PyTorch 2.3+ 가 wheel 을 제공하지 않아 로컬 실행이 불가능하다.
+→ GPU 머신(Windows RTX 3060)을 사이드카로 두고 HTTP 로 호출한다.
+
+### 설정
+
+```bash
+REMOTE_TTS_URL=http://192.168.0.10:8004 \
+REMOTE_TTS_TOKEN=<서버와 동일한 토큰> \
+DYLD_LIBRARY_PATH=$PWD/target/release ./ol-server
+```
+
+| 변수 | 필수 | 설명 |
+|---|---|---|
+| `REMOTE_TTS_URL` | ✅ | 없으면 원격 비활성(로컬만) |
+| `REMOTE_TTS_TOKEN` | 권장 | `Authorization: Bearer` |
+| `REMOTE_TTS_TIMEOUT_MS` | | 기본 30000 |
+
+### 계약 (Windows 서버가 구현할 것)
+
+```
+GET  /health                  -> {"ok":true,"sample_rate":24000,"cuda":true}
+POST /v1/audio/speech         multipart/form-data
+        text, prompt_text?, prompt_audio?(wav), language?
+     -> 200 audio/wav  또는  raw f32 + x-sample-rate
+```
+
+### 폴백 정책 (중요)
+
+| 원격 결과 | 동작 |
+|---|---|
+| 200 | 그대로 사용 (`x-voice-engine: remote-gpu`) |
+| 연결 실패 / 5xx / 타임아웃 | **로컬 엔진으로 폴백**, stderr 로그 |
+| 401/403 | **502 반환** — 토큰 오류를 숨기지 않는다 |
+| 잘못된 응답 | **502 반환** — 형식 문제는 재시도 무의미 |
+
+폴백은 **대화가 멈추지 않게** 하기 위한 것이며, 조용히 다른 목소리로 대체하지 않는다.
+
+### 사용
+
+```bash
+curl -X POST localhost:8899/voice/tts \
+  -H 'content-type: application/json' \
+  -d '{"text":"안녕하세요","promptText":"등록된 샘플 문장","language":"ko"}' \
+  -o out.f32
+# 응답: octet-stream, x-sample-rate, x-encoding: float32
+```
+
+음성 **프로필 등록**(`POST /voice/profile`)은 후속 작업이다. 지금은 서버 기본 화자 또는
+`promptText` 만 전달한다.

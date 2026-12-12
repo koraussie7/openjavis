@@ -7,6 +7,7 @@
 //!
 //! 목표: UI 가 바라보는 응답 형태를 **골든 데이터와 동일**하게 제공한다.
 //! 이 단계에서는 저장소/모델 호출을 아직 하지 않고, 계약(스키마)만 확정한다.
+mod remote_client;
 mod routes_contract;
 mod routes_voice;
 
@@ -41,6 +42,8 @@ pub struct AppState {
     pub flow: FlowConfig,
     pub voice_engines: Value,
     pub remote: std::sync::Arc<RemoteHost>,
+    /// 원격 TTS(GPU 서버) — `REMOTE_TTS_URL` 이 있을 때만 Some.
+    pub remote_tts: Option<std::sync::Arc<crate::remote_client::RemoteTts>>,
 }
 
 impl AppState {
@@ -73,6 +76,11 @@ impl AppState {
             flow: golden("flow_config.json"),
             voice_engines: golden("voice_engines.json"),
             remote: std::sync::Arc::new(RemoteHost::new()),
+            // REMOTE_TTS_URL 이 설정된 경우에만 원격 백엔드가 활성화된다.
+            remote_tts: crate::remote_client::RemoteTts::from_env()
+                .ok()
+                .flatten()
+                .map(std::sync::Arc::new),
         }
     }
 }

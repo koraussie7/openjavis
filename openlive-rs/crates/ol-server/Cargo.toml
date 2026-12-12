@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+reqwest = { workspace = true }
 ol-core = { path = "../ol-core" }
 ol-live = { path = "../ol-live" }
 ol-acp = { path = "../ol-acp" }

@@ -18,6 +18,7 @@ pub mod engine;
 pub mod mixer;
 #[cfg(feature = "online-stt")]
 pub mod online_stt;
+pub mod remote_tts;
 pub mod resample;
 #[cfg(feature = "ort-tts")]
 pub mod ort_tts;
