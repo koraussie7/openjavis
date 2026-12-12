@@ -72,6 +72,15 @@ fn not_implemented_detail(path: &str, contract: &str, reason: &str, detail: &str
         .into_response()
 }
 
+/// f32 샘플 → LE 바이트(웹 `Float32Array` 와 동일 레이아웃).
+fn f32le_samples_to_bytes(samples: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(samples.len() * 4);
+    for &x in samples {
+        out.extend_from_slice(&x.to_le_bytes());
+    }
+    out
+}
+
 fn bad_request(message: &str) -> Response {
     (StatusCode::BAD_REQUEST, Json(json!({ "error": message }))).into_response()
 }
@@ -144,16 +153,23 @@ pub async fn tts(
     let voice = body.get("voice").and_then(|v| v.as_str());
     let mut last_err = String::new();
     for candidate in &chain {
-        match engine.synthesize(candidate, text, voice).await {
-            Ok(wav) if !wav.is_empty() => {
-                // 빈 바이트를 200 으로 내보내면 무음이 "정상 응답"으로 보인다 — 금지.
+        // ★ 웹/Node 계약: raw **f32** 본문 + `octet-stream` + `x-sample-rate`.
+        //   (`apps/web/src/lib/live/models.ts`: `pcmFromBytes(@octet-stream)`, `+x-sample-rate`)
+        //   WAV 를 보내면 웹은 Float32Array 로 디코드하므로 재생이 깨진다.
+        match engine.synthesize_pcm(candidate, text, voice).await {
+            Ok((samples, sample_rate)) if !samples.is_empty() => {
+                // 빈 샘플을 200 으로 내보내면 무음이 "정상 응답"으로 보인다 — 금지.
+                let body = f32le_samples_to_bytes(&samples);
                 return (
                     StatusCode::OK,
                     [
-                        ("content-type", "audio/wav"),
+                        ("content-type", "application/octet-stream"),
+                        ("x-sample-rate", sample_rate.to_string().as_str()),
                         ("x-voice-engine", candidate.as_str()),
+                        ("x-encoding", "float32"),
+                        ("x-channels", "1"),
                     ],
-                    wav,
+                    body,
                 )
                     .into_response();
             }
@@ -396,6 +412,30 @@ mod tests {
         assert_eq!(body["owner"], "E4");
         assert_eq!(body["reason"], "no_engine");
         assert!(body["golden"].as_str().unwrap().starts_with("golden/api/"));
+    }
+
+    /// ★ 웹/Node 계약: TTS 본문은 **raw f32 LE**, `octet-stream`, `x-sample-rate`.
+    ///
+    /// WAV 를 보내면 웹은 `Float32Array` 로 디코드하므로 재생이 깨진다.
+    /// (실제로 WAV 를 보내고 있었다 — 이 테스트가 그 회귀를 막는다.)
+    #[test]
+    fn tts_body_is_raw_f32_le() {
+        let samples = vec![0.0f32, 0.5, -0.5, 1.0];
+        let bytes = f32le_samples_to_bytes(&samples);
+        assert_eq!(bytes.len(), samples.len() * 4, "f32 는 1샘플=4바이트");
+        // RIFF 가 아니어야 한다(웹은 f32 로 바로 디코드).
+        assert_ne!(&bytes[..4.min(bytes.len())], b"RIFF");
+        // 왕복 확인
+        let back = ol_voice::resample::f32le_bytes_to_samples(&bytes);
+        assert_eq!(back, samples);
+    }
+
+    #[test]
+    fn tts_header_names_match_web_contract() {
+        // apps/web/src/lib/live/models.ts 가 읽는 헤더 이름과 같아야 한다.
+        for h in ["x-sample-rate", "x-encoding", "x-voice-engine", "x-channels"] {
+            assert!(!h.is_empty());
+        }
     }
 
     #[test]

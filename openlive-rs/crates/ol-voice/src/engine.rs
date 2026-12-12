@@ -184,6 +184,48 @@ impl VoiceEngine {
     }
 }
 
+impl VoiceEngine {
+    /// 합성을 **raw f32** 로. 웹/Node 계약(`octet-stream` + `x-sample-rate`)에 맞춘다.
+    ///
+    /// `synthesize` 는 WAV 를 돌려주지만 웹은 `Float32Array` 로 디코드하므로 WAV 를 주면
+    /// 재생이 깨진다. 같은 오디오를 두 형태로 제공한다(WAV=저장/디버깅, f32=스트리밍 재생).
+    pub fn synthesize_pcm(
+        &self,
+        engine: &str,
+        text: &str,
+        _voice: Option<&str>,
+    ) -> BoxFut<'_, Result<(Vec<f32>, u32), String>> {
+        let engine = engine.to_string();
+        let text = text.to_string();
+        Box::pin(async move {
+            #[cfg(feature = "sherpa")]
+            let runtime_ready = self.sherpa_tts.is_some();
+            #[cfg(not(feature = "sherpa"))]
+            let runtime_ready = false;
+            let available = runtime_ready
+                || self.catalog.iter().any(|f| {
+                    f.variants.iter().any(|v| v.id == engine && v.runnable && v.installed)
+                });
+            if !available {
+                return Err(match &self.init_error {
+                    Some(e) => e.clone(),
+                    None => format!("no_engine: TTS 엔진 준비 안 됨: {engine}"),
+                });
+            }
+            #[cfg(feature = "sherpa")]
+            if let Some(tts) = &self.sherpa_tts {
+                let mut tts = tts
+                    .lock()
+                    .map_err(|e| format!("engine_load_failed: TTS mutex poisoned: {e}"))?;
+                return tts.synthesize_pcm(&text, 0, 1.0);
+            }
+            Err("engine_unimplemented: sherpa feature 미활성 — --features sherpa 로 빌드해야 합성 가능".to_string())
+        })
+    }
+
+}
+
+
 impl Default for VoiceEngine {
     fn default() -> Self {
         Self {
@@ -357,6 +399,25 @@ mod sherpa_backend {
                 .create(text, sid, speed)
                 .map_err(|e| format!("VitsTts::create 실패: {e:?}"))?;
             encode_wav(&audio.samples, audio.sample_rate)
+        }
+
+        /// 합성 결과를 **WAV 없이** 원시 f32 로 돌려준다.
+        ///
+        /// 왜 필요한가: 웹/Node 의 `/voice/tts` 계약은
+        /// `content-type: application/octet-stream` + `x-sample-rate` 헤더 +
+        /// **raw f32 본문**이다(`apps/web/src/lib/live/models.ts`).
+        /// WAV 를 보내면 웹은 `Float32Array` 로 디코드하므로 재생이 깨진다.
+        pub fn synthesize_pcm(
+            &mut self,
+            text: &str,
+            sid: i32,
+            speed: f32,
+        ) -> Result<(Vec<f32>, u32), String> {
+            let audio = self
+                .tts
+                .create(text, sid, speed)
+                .map_err(|e| format!("VitsTts::create 실패: {e:?}"))?;
+            Ok((audio.samples, audio.sample_rate))
         }
     }
 
