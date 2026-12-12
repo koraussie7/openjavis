@@ -12,7 +12,29 @@
 | 우리 파일 | 원본 | 성격 |
 |---|---|---|
 | `crates/ol-voice/src/resample.rs` | `frontend/src-tauri/src/audio/vad.rs` 의 `resample_to_16k` | **로직 이식 + 일반화**(16k 하드코딩 제거, 업샘플 경로 분리, 길이 반올림 보정, 경계 클램프) |
-| (예정) `crates/ol-voice/src/vad_silero.rs` | 동일 파일의 Silero VAD 통합 | WP4.5.1 |
+| `crates/ol-voice/src/vad_silero.rs` | 동일 파일의 Silero VAD 통합 | WP4.5.1 — **`ort` 대신 sherpa 내장 `silero_vad` 사용** |
+
+### Silero VAD 모델
+
+- 저장소: https://huggingface.co/istupakov/silero-vad-onnx
+- 파일: `silero_vad_16k_op15.onnx` (약 1.2MB, MIT)
+- **저장소에 커밋하지 않는다.** 운영자가 내려받아 `SHERPA_VAD_MODEL` 로 경로를 준다.
+
+채택 근거(sherpa-rs 0.6.8 `silero_vad.rs` 가 요구하는 입출력과 실측 일치):
+
+```
+opset 15
+input   [batch, sequence=512]
+state   [2, batch, 128]
+sr      []
+output  [batch, 1]        (음성 확률)
+stateN  [2, batch, 128]
+```
+
+HuggingFace 의 다른 silero 배포본은 대개 **opset 17/19** 이거나 **v5(512+64 컨텍스트)** 형식이라
+sherpa-rs 와 맞지 않는다. `*_op15` 변형이 유일하게 호환된다.
+
+실측 검증(2026-12-12): 실제 음성(WAV) 프레임 25개 중 14개 검출, 무음 0/31, 440Hz 사인파 대부분 거부.
 | (예정) `crates/ol-voice/src/mixer.rs` | `frontend/src-tauri/src/audio/*` 의 mic+system 믹서(ducking) | WP4.5.2 |
 
 ### 이식 규칙

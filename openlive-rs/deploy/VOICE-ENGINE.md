@@ -70,3 +70,30 @@ curl -s -o out.wav -w '%{http_code} %{content_type}\n' \
 curl -s -X POST "localhost:8899/voice/stt?engine=nemotron-en-160ms-int8" \
   --data-binary @sample.raw
 ```
+
+## VAD (Silero) — WP4.5.1
+
+음성 구간 검출을 에너지 임계값 대신 **Silero VAD** 로 할 수 있다. 선택 사항이며,
+모델이 없으면 **자동으로 에너지 VAD 로 폴백**한다(기능 정지 없음).
+
+```bash
+# 1) 모델 (약 1.2MB, MIT) — 저장소에 커밋하지 않는다
+curl -L -o /opt/openlive/silero_vad_16k_op15.onnx \
+  https://huggingface.co/istupakov/silero-vad-onnx/resolve/main/silero_vad_16k_op15.onnx
+
+# 2) 빌드 (sherpa 내장 silero_vad 사용 — ort 추가 없음)
+cargo build -p ol-server --release --features ol-voice/vad-silero
+
+# 3) 실행
+SHERPA_VAD_MODEL=/opt/openlive/silero_vad_16k_op15.onnx \
+DYLD_LIBRARY_PATH=$PWD/target/release ./ol-server
+```
+
+| 변수 | 기본 | 설명 |
+|---|---|---|
+| `SHERPA_VAD_MODEL` | (없음) | 없으면 에너지 VAD 폴백 |
+| `SHERPA_VAD_THRESHOLD` | 0.5 | 음성 확률 임계값 |
+
+**모델 선택 주의:** 반드시 **opset 15** 변형을 써야 한다. sherpa-rs 는
+`input/state/sr → output/stateN` 형태를 하드코딩하며, HuggingFace 의 최신 배포본
+(opset 17/19, v5 컨텍스트)은 로드되지 않는다.

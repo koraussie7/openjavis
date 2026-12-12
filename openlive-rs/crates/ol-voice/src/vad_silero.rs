@@ -213,3 +213,130 @@ mod tests {
         let _ = std::panic::catch_unwind(|| SileroBackend::new(&cfg).is_ok());
     }
 }
+
+/// 실제 모델로 검증하는 통합 테스트.
+///
+/// 모델 파일(1.2MB)은 **저장소에 커밋하지 않는다**. 대신 환경변수로 경로를 주면 실행된다:
+/// ```bash
+/// curl -L -o /tmp/silero_vad_16k_op15.onnx \
+///   https://huggingface.co/istupakov/silero-vad-onnx/resolve/main/silero_vad_16k_op15.onnx
+/// SILERO_VAD_MODEL=/tmp/silero_vad_16k_op15.onnx \
+///   cargo test -p ol-voice --features vad-silero silero_real_model -- --nocapture
+/// ```
+///
+/// 채택 모델: `istupakov/silero-vad-onnx` 의 `silero_vad_16k_op15.onnx` (MIT).
+/// sherpa-rs 0.6.8 이 요구하는 입출력(opset 15, input/state/sr → output/stateN)과 **정확히 일치**한다.
+/// (HuggingFace 의 다른 silero 모델 대부분은 opset 17/19 또는 v5 컨텍스트 형식이라 맞지 않는다.)
+#[cfg(test)]
+mod real_model_tests {
+    use super::*;
+    use crate::vad::FrameDecision;
+
+    fn model_path() -> Option<String> {
+        std::env::var("SILERO_VAD_MODEL").ok().filter(|p| std::path::Path::new(p).exists())
+    }
+
+    fn backend(path: &str) -> SileroBackend {
+        let cfg = SileroConfig {
+            model: path.to_string(),
+            sample_rate: 16_000,
+            threshold: 0.5,
+            min_silence_secs: 0.5,
+            min_speech_secs: 0.25,
+            max_speech_secs: 20.0,
+        };
+        SileroBackend::new(&cfg).expect("모델 로드")
+    }
+
+    #[test]
+    fn silero_real_model_rejects_silence() {
+        let Some(path) = model_path() else {
+            eprintln!("SKIP: SILERO_VAD_MODEL 미설정");
+            return;
+        };
+        let mut b = backend(&path);
+        let mut speech = 0;
+        for _ in 0..31 {
+            let (d, _) = b.feed(&vec![0i16; 512]);
+            if matches!(d, FrameDecision::Speech) {
+                speech += 1;
+            }
+        }
+        assert_eq!(speech, 0, "무음은 음성으로 판정되면 안 된다");
+    }
+
+    #[test]
+    fn silero_real_model_rejects_pure_tone() {
+        // 440Hz 사인파는 '사람 목소리'가 아니다. Silero 가 잡음을 음성으로 오판하지 않는지.
+        let Some(path) = model_path() else {
+            eprintln!("SKIP: SILERO_VAD_MODEL 미설정");
+            return;
+        };
+        let mut b = backend(&path);
+        let mut speech = 0;
+        for i in 0..31 {
+            let frame: Vec<i16> = (0..512)
+                .map(|j| {
+                    let t = (i * 512 + j) as f32 / 16_000.0;
+                    ((2.0 * std::f32::consts::PI * 440.0 * t).sin() * 12000.0) as i16
+                })
+                .collect();
+            let (d, _) = b.feed(&frame);
+            if matches!(d, FrameDecision::Speech) {
+                speech += 1;
+            }
+        }
+        // Silero 는 음성 확률 기반이라 사인파를 대부분 거부한다. 일부 프레임은 통과할 수 있으므로
+        // '대부분 거부'를 확인한다(절대 0 을 요구하면 모델 버전에 따라 깨진다).
+        assert!(speech * 2 < 31, "사인파를 음성으로 과다 판정: {speech}/31");
+    }
+
+    #[test]
+    fn silero_real_model_detects_speech_wav() {
+        // SILERO_VAD_WAV 로 16kHz mono WAV 를 주면 실제 음성을 검출해야 한다.
+        let Some(path) = model_path() else {
+            eprintln!("SKIP: SILERO_VAD_MODEL 미설정");
+            return;
+        };
+        let Some(wav_path) = std::env::var("SILERO_VAD_WAV").ok() else {
+            eprintln!("SKIP: SILERO_VAD_WAV 미설정");
+            return;
+        };
+        let raw = std::fs::read(&wav_path).expect("wav 읽기");
+        // 16kHz mono s16le WAV 가정 — 44바이트 헤더 skip 은 취약하므로 RIFF 'data' 청크를 찾는다.
+        let pcm = find_data_chunk(&raw).expect("WAV data 청크");
+        let frames: Vec<Vec<i16>> = pcm
+            .chunks(512)
+            .map(|c| c.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+            .collect();
+
+        let mut b = backend(&path);
+        let mut speech = 0;
+        for f in &frames {
+            let (d, _) = b.feed(f);
+            if matches!(d, FrameDecision::Speech) {
+                speech += 1;
+            }
+        }
+        assert!(speech > 0, "실제 음성에서 음성을 하나도 못 찾았다 (frames={})", frames.len());
+    }
+
+    /// RIFF WAV 에서 `data` 청크 본문을 찾는다.
+    fn find_data_chunk(wav: &[u8]) -> Option<&[u8]> {
+        if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+            return None;
+        }
+        let mut pos = 12;
+        while pos + 8 <= wav.len() {
+            let id = &wav[pos..pos + 4];
+            let size = u32::from_le_bytes([wav[pos + 4], wav[pos + 5], wav[pos + 6], wav[pos + 7]]) as usize;
+            let body = pos + 8;
+            if id == b"data" {
+                let end = (body + size).min(wav.len());
+                return Some(&wav[body..end]);
+            }
+            pos = body + size + (size & 1);
+        }
+        None
+    }
+}
