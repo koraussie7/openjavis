@@ -18,6 +18,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+pub mod narrator;
+
 /// 클라이언트가 보내는 메시지 (tag = `t`).
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(tag = "t")]
