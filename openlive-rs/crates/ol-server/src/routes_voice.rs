@@ -109,10 +109,19 @@ pub async fn tts(
     let Some(Json(body)) = body else {
         return bad_request("missing text");
     };
-    // Node 는 text 가 문자열이 아니거나 비면 400.
-    match body.get("text").and_then(|v| v.as_str()) {
-        Some(t) if !t.trim().is_empty() => {}
-        _ => return bad_request("missing text"),
+    // Node: text 가 **문자열이 아니면** 400 "missing text".
+    let Some(text) = body.get("text").and_then(|v| v.as_str()) else {
+        return bad_request("missing text");
+    };
+    // ★ Node: text 가 **빈 문자열이면** 200 + 빈 본문(이모지만 있는 경우 등).
+    //   "오류로 세지 않는다"는 원본 주석 그대로 — 엔진 실패로 집계되면 안 된다.
+    if text.trim().is_empty() {
+        return (
+            StatusCode::OK,
+            [("content-type", "application/octet-stream")],
+            Vec::<u8>::new(),
+        )
+            .into_response();
     }
 
     let engine = engine_from(&state.voice_engines)
@@ -136,14 +145,10 @@ pub async fn tts(
     let chain = engine.tts_chain(&primary, preferred.as_deref());
 
     if chain.is_empty() {
-        // 엔진이 하나도 설치돼 있지 않다(실측: 이 호스트는 TTS 0개).
-        // Node 계약에 503 은 없으므로 E1 의 501 자기설명 형태로 통일한다.
-        // → UI 는 "미구현"과 "엔진 없음"을 detail 로 구분할 수 있다.
-        return not_implemented_detail(
-            "/voice/tts",
-            "audio/mpeg | audio/wav",
-            "no_engine",
-            &format!("설치·실행 가능한 TTS 엔진이 없다 (requested={primary}). engine 설치 후 재시도"),
+        // Node 는 엔진 미설치를 **409** 로 준다(`/stt`·`/tts` 공통). 501 이 아니다.
+        return synth_error_to_response_stt(
+            &[primary.clone()],
+            format!("no_engine: 설치·실행 가능한 TTS 엔진이 없다 (requested={primary})"),
         );
     }
 
@@ -179,7 +184,8 @@ pub async fn tts(
             Err(e) => last_err = e,
         }
     }
-    synth_error_to_response("/voice/tts", "audio/wav", &chain, last_err)
+    // TTS 도 Node 는 미설치를 409 로 준다(STT 와 동일 규칙).
+    synth_error_to_response_stt(&chain, last_err)
 }
 
 /// E4 의 `Err("사유: 설명")` → HTTP 응답.
@@ -228,43 +234,51 @@ pub async fn stt(
     Query(q): Query<BTreeMap<String, String>>,
     body: Bytes,
 ) -> Response {
-    // ★ Node 와 **검증 순서·문구**를 맞춘다.
-    //   (`services/agent/src/voice/routes.ts` 의 /stt) UI 가 4xx 본문을 문자열로 분기할 수 있다.
+    // ★ Node 계약에 맞춘다 — **상태코드·문구는 Node 그대로**, 진단은 `reason` 필드로 추가.
+    //   (`services/agent/src/voice/routes.ts` 의 /stt)
     //
-    //   순서: missing engine → unknown engine → missing text(빈 본문) → bad lang → Float32 길이
+    //   순서: missing engine → unknown engine → bad lang → 규격(60초/Float32) → (빈 본문)
     let Some(engine_id) = q.get("engine").filter(|s| !s.is_empty()) else {
         return bad_request("missing engine");
     };
-    // Node 도 알 수 없는 engine 은 400 이다(이전 구현은 체인 계산으로 501 이 나갔다).
     if !ol_voice::is_known_engine(engine_id) {
-        return bad_request("unknown engine");
-    }
-    if body.is_empty() {
-        // Node 의 /stt 는 빈 본문에 "missing text" 를 준다(오타 같지만 계약이다).
-        return bad_request("missing text");
+        // Node 원문: "unknown speech-to-text engine"
+        return bad_request("unknown speech-to-text engine");
     }
     if let Some(lang) = q.get("lang") {
         if !valid_lang(lang) {
             return bad_request("bad lang");
         }
     }
-    // Node: 요청 헤더 x-encoding 이 float32 이면 본문 길이가 4의 배수여야 한다.
-    //   (pcmFromBytes 가 `length % 4` 로 판정하고, 아니면 400 "Float32 length invalid")
-    //   우리는 헤더가 없어도 **자동 판별**하므로, 4의 배수가 아니고 s16le 도 아닌 애매한
-    //   길이는 Node 처럼 400 을 낸다.
+    // Node: 60초 초과는 bodyLimit 로 413.
+    //   `STT_MAX_BYTES = 60 * SAMPLE_RATE * 4` (mono Float32)
+    const STT_MAX_BYTES: usize = 60 * 16_000 * 4;
+    if body.len() > STT_MAX_BYTES {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({ "error": "audio is longer than 60 s" })),
+        )
+            .into_response();
+    }
+    // Node: f32 가 아닌 본문(4의 배수 아님)은 400 "body must be raw Float32 PCM".
+    //   우리는 s16le 입력도 받지만, 계약 문구는 Node 것을 쓴다.
     if body.len() % 4 != 0 && body.len() % 2 != 0 {
-        return bad_request("Float32 length invalid");
+        return bad_request("body must be raw Float32 PCM");
+    }
+    // ★ 빈 오디오는 Node 와 같이 **200 + {text:""}** 이다.
+    //   (이전 구현은 400 을 냈다 — UI 가 "인식 실패"로 오해해 토스트를 띄웠을 수 있다.)
+    //   진단을 위해 `reason` 을 덧붙이지만 `text` 키는 반드시 있어야 한다.
+    if body.is_empty() {
+        return Json(json!({ "text": "", "reason": "empty_audio" })).into_response();
     }
 
     let engine = engine_from(&state.voice_engines)
         .unwrap_or_else(|_| VoiceEngine::from_catalog(Vec::new()));
     let chain = engine.stt_chain(engine_id, None);
     if chain.is_empty() {
-        return not_implemented_detail(
-            "/voice/stt",
-            "text/plain",
-            "no_engine",
-            &format!("설치·실행 가능한 ASR 엔진이 없다 (requested={engine_id})"),
+        return synth_error_to_response_stt(
+            &[engine_id.clone()],
+            format!("no_engine: 설치·실행 가능한 ASR 엔진이 없다 (requested={engine_id})"),
         );
     }
     // ★ 긴 오디오는 창으로 나눠 전사한다(Node `pcm.ts::splitAtPauses` 이식).
@@ -333,7 +347,50 @@ pub async fn stt(
         // 모든 창이 빈 결과 → 빈 전사를 200 으로 내보내지 않는다.
         last_err = format!("engine_unimplemented: {candidate} 가 빈 전사를 반환");
     }
-    synth_error_to_response("/voice/stt", "text/plain", &chain, last_err)
+    // Node 는 엔진 미설치를 **409** 로, 엔진 실행 오류를 **500** 으로 준다.
+    synth_error_to_response_stt(&chain, last_err)
+}
+
+/// STT 전용 오류 매핑 — Node `routes.ts` 의 /stt 와 상태코드를 맞춘다.
+///
+/// | 사유 | Node | 우리 |
+/// |---|---|---|
+/// | 엔진 미설치 | 409 `{error:"engine-not-installed", message:"… is not downloaded yet"}` | 409 + `reason` |
+/// | 엔진 실행 실패 | 500 `{error:"engine-error", …}` | 500 + `reason` |
+///
+/// `reason` 은 추가 필드라 UI 는 무시해도 된다(계약 우선, 진단 보조).
+fn synth_error_to_response_stt(chain: &[String], err: String) -> Response {
+    let (reason, detail) = match err.split_once(": ") {
+        Some((r, d)) if r.chars().all(|c| c.is_ascii_lowercase() || c == '_') => (r, d),
+        _ => ("engine_error", err.as_str()),
+    };
+    // chain 이 비었으면(미설치) 요청 엔진을 이름으로 쓴다 — STT 경로는 chain 에 1개를 넣어 넘긴다.
+    let candidate = chain.first().cloned().unwrap_or_else(|| "engine".to_string());
+    match reason {
+        "no_engine" | "engine_unimplemented" => (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "engine-not-installed",
+                "message": format!("{candidate} is not downloaded yet"),
+                "reason": reason,
+                "owner": "E4",
+                "chain": chain,
+                "detail": detail,
+            })),
+        )
+            .into_response(),
+        _ => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "error": "engine-error",
+                "message": detail,
+                "reason": reason,
+                "owner": "E4",
+                "chain": chain,
+            })),
+        )
+            .into_response(),
+    }
 }
 
 /// `GET /voice/models` — 에이전트가 지원하는 엔진 목록(Node 는 8121 에서 조회).
