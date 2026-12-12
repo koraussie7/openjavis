@@ -101,6 +101,26 @@ ol-acp, ol-live, ol-memory (E3)      ol-voice, ol-flow, ol-cap (E4)
 - WP4.3 `ol-cap`(신규): `capabilities/*`+`connectors/*`+`skills/*`
 - **DoD**: 마이크→STT→TTS Rust, 플로우/스킬/커넥터 1종씩 동작, 골든 diff 0
 
+#### WP4.4 — 실 엔진 최종 연동 (E4 후속, "마지막 조각")
+
+**목표**: `sherpa` feature 로 `POST /voice/tts`·`POST /voice/stt` 가 **501 → 실제 200(오디오/텍스트)**.
+
+현재 상태(실측, `crates/ol-voice/src/engine.rs`, `crates/ol-server/src/routes_voice.rs`):
+- 백엔드 골격 존재: `SherpaTts::from_env()`(VITS), `SherpaStt::from_env()`(Whisper), WAV `encode/decode` roundtrip 통과(feature `sherpa`, 38 tests).
+- `VoiceEngine::synthesize/transcribe` 가 `sherpa_tts/sherpa_stt` 로 위임하는 경로 있음(모델 있으면 실 오디오).
+- 그런데 **ol-server 는 sherpa feature 없이 빌드**되고(기본 `default=[]`), `routes_voice.rs` 의 `/voice/tts`·`/stt` 는 여전히 `engine_unimplemented` 501.
+
+작업:
+1. **모델 준비**: Whisper(encoder/decoder/tokens)·VITS(model/tokens/lexicon/dict/data)·Silero VAD 모델을 런타임 경로로 배치. 환경변수 계약 문서화(`SHERPA_TTS_*`, `SHERPA_STT_*`) — 이미 `from_env` 가 소비.
+2. **ol-server 배선**: `routes_voice.rs` 의 `/voice/tts`(JSON→WAV bytes) · `/voice/stt`(PCM→text) 가 `VoiceEngineProvider::synthesize/transcribe` 를 호출해 **200 + `Content-Type: audio/wav`**(tts) / `{text}`(stt) 반환. `engine_unimplemented` 분기는 모델 부재 시에만 남김.
+3. **빌드 프로파일**: 서버 릴리스에서 `--features sherpa` 활성 경로 정리(워크스페이스 기본은 off 유지 → opt-in). `deploy/` 에 활성 방법 기록.
+4. **검증**: 실서버에서 tts 유효요청 200 + WAV 매직(`RIFF`) 확인, stt WAV 업로드 200 + 텍스트. 모델 없을 때 501(자기설명) 회귀 유지.
+5. **골든**: tts/stt 는 비결정적(오디오 바이트/전사)이므로 **형식만** 골든화(`RIFF` 헤더, `text` 필드 존재) — E1 과 협의.
+
+**DoD**: sherpa 모델이 있는 환경에서 `/voice/tts` 200(`audio/wav`), `/voice/stt` 200(`{text}`), 모델 없으면 501. `cargo test -p ol-voice --features sherpa` 38, `cargo test -p ol-server` 초록.
+
+**소유**: E4(`ol-voice` 실엔진) + E2(`ol-server` 라우트/빌드, 위임 호출). 경계: `engine.rs` 는 E4, `routes_voice.rs` 는 E2. **게이트 무관**(모델 없으면 501 유지 → Node 노출 위험 없음).
+
 ---
 
 ## 6. 병렬 실행 타임라인
