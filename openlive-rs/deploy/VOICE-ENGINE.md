@@ -168,3 +168,32 @@ POST /voice/tts {"text":"오늘 날씨가 정말 좋네요"} -> 200, 22050Hz, 80
 한글은 **NFD 분해**로 자모(U+1100 대)로 만든 뒤 `phoneme_id_map` 으로 id 화한다.
 맵 키가 자모이기 때문이다. 예: `안녕하세요` → [1,15,23,47,6,29,63,22,23,13,28,15,35,2]
 (원본 `piper_ko_server.mjs` 와 동일 — 테스트로 고정)
+
+## sherpa-onnx 버전과 dylib 캐시 (중요)
+
+`chobits-sherpa-rs-sys` 는 `download-binaries` 로 플랫폼별 dylib 을
+`~/Library/Caches/sherpa-rs/<target>/<hash>/` 에 받는다. **버전이 다르면 디렉터리가 다르다.**
+
+### 함정
+
+빌드 도구는 링커가 원하는 이름(`libsherpa-onnx-c-api.dylib`)을 `target/debug/` 에서 찾는다.
+그런데 캐시 버전을 올려도 **이전 dylib 이 `target/debug/` 에 남아 있으면** 그것이 먼저 로드된다.
+
+증상: SIGSEGV (exit 139), 또는 C++ abort, 혹은 "지원하지 않는 model_type" 오류.
+0.6.8 -> 0.7.0 전환 시 실제로 이 문제로 한참 막혔다.
+
+### 해결
+
+```bash
+# 1) 원하는 버전의 dylib 경로 찾기
+ls -d ~/Library/Caches/sherpa-rs/*/*/sherpa-onnx-v1.11.5-*/lib
+
+# 2) target 디렉터리로 복사(덮어쓰기)
+cp <위 경로>/libsherpa-onnx-c-api.dylib target/debug/
+cp <위 경로>/libonnxruntime*.dylib      target/debug/
+
+# 3) 확인 — 지원 모델 문자열이 보여야 한다
+strings target/debug/libsherpa-onnx-c-api.dylib | grep -c nemo_transducer
+```
+
+CI/배포 이미지에서는 **`cargo clean` 후 빌드**하는 편이 안전하다.
