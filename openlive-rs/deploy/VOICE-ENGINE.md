@@ -197,3 +197,51 @@ strings target/debug/libsherpa-onnx-c-api.dylib | grep -c nemo_transducer
 ```
 
 CI/배포 이미지에서는 **`cargo clean` 후 빌드**하는 편이 안전하다.
+
+## 한국어 STT (zipformer-korean) — 실측 검증
+
+whisper-tiny 는 한국어를 거의 인식하지 못했다(실측). 한국어 전용 모델로 교체:
+
+**모델:** `sherpa-onnx-zipformer-korean-2024-06-24` (105MB)
+
+```bash
+curl -L -o ko.tar.bz2 \
+  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-korean-2024-06-24.tar.bz2
+tar xjf ko.tar.bz2
+```
+
+```bash
+D=/opt/openlive/sherpa-onnx-zipformer-korean-2024-06-24
+SHERPA_STT_ENCODER=$D/encoder-epoch-99-avg-1.int8.onnx \
+SHERPA_STT_DECODER=$D/decoder-epoch-99-avg-1.int8.onnx \
+SHERPA_STT_JOINER=$D/joiner-epoch-99-avg-1.onnx \
+SHERPA_STT_TOKENS=$D/tokens.txt \
+SHERPA_STT_BPE_VOCAB=$D/bpe.model \
+DYLD_LIBRARY_PATH=$PWD/target/release ./ol-server
+```
+
+| 변수 | 설명 |
+|---|---|
+| `SHERPA_STT_JOINER` | **있으면 Transducer 모드** (한국어 zipformer) |
+| `SHERPA_STT_ENCODER/DECODER/TOKENS` | 필수 |
+| `SHERPA_STT_BPE_VOCAB` | `bpe.model` — 모델링 단위가 bpe 일 때 |
+| `SHERPA_STT_MODELING_UNIT` | 기본 `bpe` |
+
+Joiner 가 없으면 whisper 로 폴백한다(다국어).
+
+### 실측 (2026-12-12, 서버 경유)
+
+| 입력 | 정답 | Rust |
+|---|---|---|
+| 0.wav | 그는 괜찮은 척하려고 애쓰는 것 같았다. | **일치** |
+| 1.wav | 지하철에서 다리를 벌리고 앉지 마라. | **일치** |
+| 2.wav | …자기 아이를 다른 집 아이와 비교하는 것이다. | "다른 지 아이" (1자 오차) |
+| 3.wav | 주민등록증을 보여 주시겠어요? | "보여주시겠어요?" (띄어쓰기) |
+
+4문장 중 3개 완벽, 1개 1글자 오차 — 실용 수준.
+
+### 하지 않은 것: Nemotron 3.5
+
+`Nemotron 3.5 Streaming`(28개 언어)은 sherpa-onnx 1.11.5 에서도 구동 불가
+(`bpe_vocab` 요구, 배포본에 파일 없음). 자세한 기록은 `issues/spike-nemotron-35.md`.
+한국어는 위 zipformer 가 더 확실하다.

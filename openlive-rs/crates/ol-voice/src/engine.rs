@@ -465,14 +465,52 @@ mod sherpa_backend {
         }
     }
 
-    /// sherpa-rs Whisper STT 백엔드.
-    pub struct SherpaStt {
-        recognizer: WhisperRecognizer,
+    /// STT 백엔드 — Whisper(다국어) 또는 Transducer(한국어 zipformer 등).
+    ///
+    /// 모델에 따라 필요한 설정이 다르므로 **환경변수로 선택**한다:
+    /// - `SHERPA_STT_JOINER` 가 있으면 **Transducer** (zipformer-korean 등)
+    /// - 없으면 **Whisper** (encoder/decoder/tokens)
+    ///
+    /// 실측(2026-12): zipformer-korean 은 4문장 중 3개 완벽, 1개 1글자 오차.
+    /// Whisper-tiny 는 한국어에서 거의 인식하지 못했다.
+    enum SttEngine {
+        Whisper(WhisperRecognizer),
+        Transducer(chobits_sherpa_rs::transducer::TransducerRecognizer),
     }
 
+    pub struct SherpaStt {
+        engine: SttEngine,
+    }
     impl SherpaStt {
-        /// 환경변수에서 모델 경로를 읽어 Whisper 엔진을 만든다.
+        /// 환경변수에서 모델 경로를 읽어 엔진을 만든다(Transducer 우선).
         pub fn from_env() -> Result<Self, String> {
+            // ★ Transducer 가 지정되면 그것을 쓴다(한국어 품질이 훨씬 좋다).
+            if let Ok(joiner) = std::env::var("SHERPA_STT_JOINER") {
+                let encoder = std::env::var("SHERPA_STT_ENCODER")
+                    .map_err(|e| format!("SHERPA_STT_ENCODER 필요: {e}"))?;
+                let decoder = std::env::var("SHERPA_STT_DECODER")
+                    .map_err(|e| format!("SHERPA_STT_DECODER 필요: {e}"))?;
+                let tokens = std::env::var("SHERPA_STT_TOKENS")
+                    .map_err(|e| format!("SHERPA_STT_TOKENS 필요: {e}"))?;
+                let cfg = chobits_sherpa_rs::transducer::TransducerConfig {
+                    encoder,
+                    decoder,
+                    joiner,
+                    tokens,
+                    model_type: "transducer".to_string(),
+                    modeling_unit: std::env::var("SHERPA_STT_MODELING_UNIT")
+                        .unwrap_or_else(|_| "bpe".to_string()),
+                    bpe_vocab: std::env::var("SHERPA_STT_BPE_VOCAB").unwrap_or_default(),
+                    num_threads: std::env::var("SHERPA_STT_NUM_THREADS")
+                        .ok().and_then(|v| v.parse().ok()).unwrap_or(2),
+                    provider: std::env::var("SHERPA_STT_PROVIDER").ok(),
+                    ..Default::default()
+                };
+                let rec = chobits_sherpa_rs::transducer::TransducerRecognizer::new(cfg)
+                    .map_err(|e| format!("engine_load_failed: Transducer 생성 실패: {e:?}"))?;
+                return Ok(Self { engine: SttEngine::Transducer(rec) });
+            }
+
             let encoder = std::env::var("SHERPA_STT_ENCODER")
                 .map_err(|e| format!("SHERPA_STT_ENCODER 환경변수 필요: {e}"))?;
             let decoder = std::env::var("SHERPA_STT_DECODER")
@@ -499,13 +537,15 @@ mod sherpa_backend {
 
             let recognizer = WhisperRecognizer::new(config)
                 .map_err(|e| format!("WhisperRecognizer::new 실패: {e:?}"))?;
-            Ok(Self { recognizer })
+            Ok(Self { engine: SttEngine::Whisper(recognizer) })
         }
 
         /// 오디오 샘플을 텍스트로 전사한다.
         pub fn transcribe(&mut self, sample_rate: u32, samples: &[f32]) -> Result<String, String> {
-            let result = self.recognizer.transcribe(sample_rate, samples);
-            Ok(result.text)
+            match &mut self.engine {
+                SttEngine::Whisper(r) => Ok(r.transcribe(sample_rate, samples).text),
+                SttEngine::Transducer(r) => Ok(r.transcribe(sample_rate, samples)),
+            }
         }
     }
 
