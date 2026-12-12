@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.env
+runs/
+.venv/
+*.egg-info/
+uv.lock
+.claude/
+/profiles/
+build/
+dist/
+pet/node_modules/

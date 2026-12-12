@@ -1,0 +1,209 @@
+# Waveshare ESP32-S3-AUDIO-Board — ESPHome 설정
+#
+# 보드: Waveshare ESP32-S3-AUDIO-Board (SKU 32184/32185)
+#   SoC      : ESP32-S3 (QFN56, rev v0.2) / 16MB flash / 8MB octal PSRAM
+#   오디오   : ES8311 DAC+ADC(스피커) · ES7210 4ch ADC(마이크) · NS4150B 앰프
+#   IO 확장  : TCA9555 (앰프 enable EXIO8, 볼륨/재생 버튼 EXIO9~11)
+#   디스플레이: 1.54" 240x240 LCD (JD9853)  ← 아직 미설정(로그만)
+#   기존 펌웨어: xiaozhi  (원본 백업: ~/esp-backups/waveshare-audio-original-16MB.bin)
+#
+# 사용법
+#   ~/.esphome-venv/bin/esphome config esp32/waveshare-audio.yaml   # 검사
+#   ~/.esphome-venv/bin/esphome run    esp32/waveshare-audio.yaml --device /dev/cu.usbmodem14201
+#
+# ※ ESPHome 2026.11.x 이상 필요 (min_version). 2026.10.2 에서는 실행이 거부된다.
+# ※ Wi-Fi 자격증명은 같은 폴더 secrets.yaml 에서 읽습니다.
+#
+# 원본 초안 대비 수정 (esphome 2026.10.2 로 `esphome config` 실측, docs/board-notes.md)
+#   1) audio_dac(es8311) 에 i2c_id 누락 → bus_a 지정 (DAC 를 I2C 로 제어해야 함)
+#   2) 마이크(ES7210)가 아예 없음 → audio_adc + microphone 추가
+#   3) microphone 에 mic_gain 옵션 없음 → 제거, 게인은 audio_adc(es7210) 에서 조절
+#   4) announcement_pipeline format 'PCM' 은 유효값 아님 → 'WAV'
+#   5) I2S 핀을 두 버스에 중복 기재 → "Pin 12/13/14 is used in multiple places" → 버스 1개
+#   6) 한글 엔티티 이름 → 고유 ID 충돌("___-______") → ASCII 이름
+#   7) api reboot_timeout: 0s (HA 미연결 시 15분마다 재부팅되는 것 방지)
+
+esphome:
+  name: waveshare-audio
+  friendly_name: Waveshare Audio
+  # 엔티티 name 을 전부 ASCII 로 둔 이유: ESPHome 이 한글 이름의 고유 ID 를
+  # 전부 "___-______" 로 바꿔 서로 충돌시킨다 (버튼·센서 다수).
+  # 화면 표시만 한글로 하고 싶으면 name 대신 HA 쪽에서 이름을 바꾼다.
+  # 2026.11.x 로 올려야 한다. (2026.10.2 = "Your ESPHome version is too old")
+  min_version: 2026.11.0
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  cpu_frequency: 240MHz
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    version: recommended
+    sdkconfig_options:
+      CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB: "y"
+      CONFIG_SPIRAM_RODATA: "y"
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  level: DEBUG
+  hardware_uart: USB_SERIAL_JTAG
+
+api:
+  reboot_timeout: 0s     # 홈 오디오: HA 가 꺼져 있어도 재부팅 안 함
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none
+
+web_server:
+  port: 80
+
+improv_serial:
+
+# ---------------------------------------------------------------------------
+# 핀 (Waveshare 공식 스키매틱)
+#   I2C  : SDA GPIO11 / SCL GPIO10
+#   I2S  : MCLK GPIO12 / BCLK GPIO13 / LRCLK GPIO14 / DIN(마이크) GPIO15 / DOUT(스피커) GPIO16
+# ---------------------------------------------------------------------------
+i2c:
+  - id: bus_a
+    sda: GPIO11
+    scl: GPIO10
+    scan: true
+    frequency: 100kHz
+
+# 앰프 enable(EXIO8) + 전면 버튼(볼륨-/재생/볼륨+, EXIO9~11)
+tca9555:
+  - id: io_expander
+    i2c_id: bus_a
+    address: 0x20
+
+# ---------------------------------------------------------------------------
+# 오디오 — 스피커 (ES8311 DAC)
+# ---------------------------------------------------------------------------
+audio_dac:
+  - platform: es8311
+    id: es8311_dac
+    i2c_id: bus_a          # ← 원본 누락. ES8311 은 I2C 로 설정해야 한다
+    bits_per_sample: 16bit
+    sample_rate: 16000
+    use_mclk: true
+
+# ---------------------------------------------------------------------------
+# 오디오 — 마이크 (ES7210 4ch ADC)
+# ---------------------------------------------------------------------------
+audio_adc:
+  - platform: es7210
+    id: es7210_adc
+    i2c_id: bus_a
+    address: 0x40          # ES7210 기본 I2C 주소
+    bits_per_sample: 16bit
+    sample_rate: 16000
+    mic_gain: 30db
+
+i2s_audio:
+  # 보드에는 I2S 버스가 하나다. mclk/bclk/lrclk 를 스피커(DAC)와 마이크(ADC)가
+  # 함께 쓴다. 같은 핀을 두 번째 i2s_audio 에 또 적으면 ESPHome 이
+  # "Pin 12/13/14 is used in multiple places" 로 거부하므로, 버스는 하나만 두고
+  # speaker 와 microphone 이 모두 i2s_audio_id: i2s_out 을 가리킨다.
+  - id: i2s_out
+    i2s_lrclk_pin: GPIO14
+    i2s_bclk_pin: GPIO13
+    i2s_mclk_pin: GPIO12
+
+speaker:
+  - platform: i2s_audio
+    id: board_speaker
+    i2s_audio_id: i2s_out
+    i2s_dout_pin: GPIO16
+    audio_dac: es8311_dac
+    sample_rate: 16000
+    bits_per_sample: 16bit
+    num_channels: 1
+    dac_type: external
+
+microphone:
+  - platform: i2s_audio
+    id: board_mic
+    i2s_audio_id: i2s_out
+    adc_type: external
+    i2s_din_pin: GPIO15
+    sample_rate: 16000
+    bits_per_sample: 16bit
+    channel: stereo      # ES7210 은 스테레오 프레임으로 나옴(모노 미지원)
+
+media_player:
+  - platform: speaker
+    id: media_out
+    name: "Board Speaker"
+    announcement_pipeline:
+      speaker: board_speaker
+      format: WAV
+      sample_rate: 16000
+      num_channels: 1
+
+# ---------------------------------------------------------------------------
+# 앰프 / 버튼 / 진단
+# ---------------------------------------------------------------------------
+switch:
+  - platform: gpio
+    name: "Amp Output"
+    pin:
+      tca9555: io_expander
+      number: 8
+    restore_mode: ALWAYS_ON
+
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+  - platform: uptime
+    name: "Uptime"
+
+binary_sensor:
+  - platform: status
+    name: "Status"
+  - platform: gpio
+    name: "Button Volume Down"
+    pin:
+      tca9555: io_expander
+      number: 9
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+  - platform: gpio
+    name: "Button Play Pause"
+    pin:
+      tca9555: io_expander
+      number: 10
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+  - platform: gpio
+    name: "Button Volume Up"
+    pin:
+      tca9555: io_expander
+      number: 11
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+
+text_sensor:
+  - platform: version
+    name: "ESPHome Version"
+  - platform: wifi_info
+    ip_address:
+      name: "IP Address"
+    ssid:
+      name: "Connected SSID"

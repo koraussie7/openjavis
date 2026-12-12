@@ -8,7 +8,7 @@
 | 항목 | 위치 | 비고 |
 |---|---|---|
 | 프로바이더 15종 레지스트리 | `packages/harness/src/registry.ts` | `anthropic` / `openai` / `openai-chat` 3 다이얼렉트 |
-| **로컬 라우터 확장점** | `registry.ts` → `{ id: "omniroute", baseURL: "http://127.0.0.1:20128/v1", keyless: true }` | **포트 20128 고정** |
+| **로컬 라우터 확장점** | `registry.ts` → `{ id: "omniroute", baseURL: "http://127.0.0.1:20129/v1", keyless: true }` | **포트 20129 고정** |
 | MCP 커넥터 OAuth(PKCE) | `services/agent/src/connectors/oauth.ts` | 토큰 암호화 로컬 저장 |
 | 음성(Jev/LiveKit) | `services/jev/`, `services/agent/src/live/` | 웹 음성통화 |
 | 컴퓨터 제어 | `native/openlive-cu` (Rust) | 화면/클릭/입력 |
@@ -20,16 +20,16 @@
 | 저장소 | 성격 | 언어 | 포트 | 핵심 |
 |---|---|---|---|---|
 | [oxiroute](https://github.com/pyr0ken/oxiroute) | 게이트웨이 재작성 | Rust | **20200** | 19 combo, OAuth 세션풀+**브라우저 지문 회전**, SOCKS5 |
-| [omniroute-rs (chalaha728)](https://github.com/chalaha728-lab/omniroute-rs) | 게이트웨이 재작성 | Rust | 20128 | 40 프로바이더, MCP/RTK/guardrails/webhooks |
-| [omniroute-rust (liudasheng)](https://github.com/liudasheng/omniroute-rust) | 게이트웨이 재작성 | Rust | 20128 | 146 프로바이더, Anthropic 네이티브, 10 combo, LRC, 에그레스 프록시 풀 |
-| **[omniroute-rs (ngnawfal)](https://github.com/ngnawfal/omniroute-rs)** | 게이트웨이 재작성 | Rust | **20128** | **394 프로바이더/3,239 모델, 22 전략, OAuth 17, MITM 프록시, A2A/MCP** |
+| [omniroute-rs (chalaha728)](https://github.com/chalaha728-lab/omniroute-rs) | 게이트웨이 재작성 | Rust | 20129 | 40 프로바이더, MCP/RTK/guardrails/webhooks |
+| [omniroute-rust (liudasheng)](https://github.com/liudasheng/omniroute-rust) | 게이트웨이 재작성 | Rust | 20129 | 146 프로바이더, Anthropic 네이티브, 10 combo, LRC, 에그레스 프록시 풀 |
+| **[omniroute-rs (ngnawfal)](https://github.com/ngnawfal/omniroute-rs)** | 게이트웨이 재작성 | Rust | **20129** | **394 프로바이더/3,239 모델, 22 전략, OAuth 17, MITM 프록시, A2A/MCP** |
 | [kestral](https://github.com/i-iz-adam/kestral) | 에이전트 데스크톱 | Tauri+React | — | Planning Mode 승인 흐름, 서브에이전트 격리 |
-| [omniroute-tauri (chalaha728)](https://github.com/chalaha728-lab/omniroute-tauri) | Electron→Tauri 쉘 | Tauri | 20128 | 백엔드는 Node 그대로, 쿠키로그인 미이식 |
+| [omniroute-tauri (chalaha728)](https://github.com/chalaha728-lab/omniroute-tauri) | Electron→Tauri 쉘 | Tauri | 20129 (참고용) | 백엔드는 Node 그대로, 쿠키로그인 미이식 |
 
 ## 2. 최종 선택: `ngnawfal/omniroute-rs`
 
 선택 이유:
-- **포트 20128** — OpenLive `registry.ts` 의 `omniroute` 항목과 **정확히 일치**(주소 수정 불필요)
+- **포트 20129** — OpenLive `registry.ts` 의 `omniroute` 항목과 **정확히 일치**(주소 수정 불필요)
 - **Anthropic 네이티브(`/v1/messages`)** + OpenAI Chat/Responses + Gemini — OpenLive 3 다이얼렉트 모두 커버
 - **OAuth 17 프로바이더(PKCE S256 / Device-Code) + 백그라운드 토큰 리프레시** — "OAuth 세션풀" 요구의 대부분 충족
 - **MITM TLS 프록시(자체 CA) + SOCKS** — 웹 쿠키 회전까지
@@ -57,6 +57,12 @@
 | 성능 이득 | **큼** | **없음** |
 | 용도 | **게이트웨이 통합** | **Electron→Tauri 전환 참고** |
 
+> **경계 확정 (2026-12-10)**
+> - 게이트웨이 구현: **`ngnawfal/omniroute-rs` 만 사용.** (포트 20129, `/v1` OpenAI 호환)
+> - 데스크톱 쉘(`chalaha728-lab/omniroute-tauri`): **참고만.** 코드/백엔드/프로바이더 레지스트리를 이식하지 않는다.
+> - OpenLive 는 omniroute-rs 에 **HTTP 클라이언트로만** 붙는다(`registry.ts` 확장점). tauri 저장소는 의존성에 넣지 않는다.
+
+
 ## 4. 통합 패치안 — `registry.ts` 의 `omniroute` 항목
 
 ### 문제
@@ -70,7 +76,7 @@
   id: "omniroute",
   name: "OmniRoute (local)",
   protocol: "openai-chat",
-  baseURL: "http://127.0.0.1:20128/v1",     // ngnawfal/omniroute-rs 기본 포트
+  baseURL: "http://127.0.0.1:20129/v1",     // ngnawfal/omniroute-rs 기본 포트
   // keyless 제거: 게이트웨이는 API 키를 요구한다. 키가 없으면 서버에서만 환경키 사용.
   envKeys: ["OMNIROUTE_API_KEY", "OMNIROUTE_API_KEY_MASTER"],
   catalogId: undefined,                      // /v1/models 로 라이브 목록 조회
@@ -92,13 +98,13 @@
 ### 기동 방식 (게이트웨이 측, OpenLive 외부)
 ```bash
 # 로컬
-OMNIROUTE_API_KEY=sk-or-local-... omniroute-rs serve --port 20128
+OMNIROUTE_API_KEY=sk-or-local-... omniroute-rs serve --port 20129
 # 또는
 omniroute-rs keys create --label openlive  # → sk-... 발급 후 OpenLive 설정에 입력
 ```
 
 ### 검증 체크리스트
-- [ ] `curl http://127.0.0.1:20128/v1/models -H "Authorization: Bearer $OMNIROUTE_API_KEY"` → 200
+- [ ] `curl http://127.0.0.1:20129/v1/models -H "Authorization: Bearer $OMNIROUTE_API_KEY"` → 200
 - [ ] OpenLive 설정에서 키 입력 → 프로바이더 `ready` 표시
 - [ ] 채팅 1회 → `.env` 의 `FAILOVER_ORDER` 대로 failover 확인
 - [ ] `/v1/messages`(Anthropic 다이얼렉트)로도 호출되는지

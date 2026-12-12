@@ -1,0 +1,133 @@
+# Waveshare ESP32-S3-AUDIO-Board — 소리 확인용 (Wi-Fi 없음)
+#
+# 이 파일은 "플래시가 되고 소리가 나는지"만 확인하는 임시 빌드다.
+# Wi-Fi 자격증명이 없으므로 wifi/api/ota/web_server/improv 를 빼고 USB JMX 만 남긴다.
+# 확인 끝나면 esp32/waveshare-audio.yaml 로 다시 굽는다.
+#
+# 오디오/IO 설정은 esp32/waveshare-audio.yaml 과 동일하다 (같은 핀·칩).
+
+esphome:
+  name: waveshare-audio
+  friendly_name: Waveshare Audio
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  cpu_frequency: 240MHz
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    version: recommended
+    sdkconfig_options:
+      CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB: "y"
+      CONFIG_SPIRAM_RODATA: "y"
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  level: DEBUG
+  hardware_uart: USB_SERIAL_JTAG
+
+# 소리 확인용: 부팅 직후 짧은 멜로디(rtttl)를 재생한다.
+# 소리가 나면 => I2C(TCA9555/ES8311) + I2S + 앰프 enable 모두 정상.
+
+# ── 핀 ───────────────────────────────────────────────────────────────────────
+i2c:
+  - id: bus_a
+    sda: GPIO11
+    scl: GPIO10
+    scan: true
+    frequency: 100kHz
+
+tca9555:
+  - id: io_expander
+    i2c_id: bus_a
+    address: 0x20
+
+audio_dac:
+  - platform: es8311
+    id: es8311_dac
+    i2c_id: bus_a
+    bits_per_sample: 16bit
+    sample_rate: 16000
+    use_mclk: true
+
+audio_adc:
+  - platform: es7210
+    id: es7210_adc
+    i2c_id: bus_a
+    address: 0x40
+    bits_per_sample: 16bit
+    sample_rate: 16000
+    mic_gain: 30db
+
+i2s_audio:
+  - id: i2s_out
+    i2s_lrclk_pin: GPIO14
+    i2s_bclk_pin: GPIO13
+    i2s_mclk_pin: GPIO12
+
+speaker:
+  - platform: i2s_audio
+    id: board_speaker
+    i2s_audio_id: i2s_out
+    i2s_dout_pin: GPIO16
+    audio_dac: es8311_dac
+    sample_rate: 16000
+    bits_per_sample: 16bit
+    num_channels: 1
+    dac_type: external
+
+microphone:
+  - platform: i2s_audio
+    id: board_mic
+    i2s_audio_id: i2s_out
+    adc_type: external
+    i2s_din_pin: GPIO15
+    sample_rate: 16000
+    bits_per_sample: 16bit
+    channel: stereo
+
+# ── 앰프 / 버튼 / 진단 ───────────────────────────────────────────────────────
+switch:
+  - platform: gpio
+    name: "Amp Output"
+    pin:
+      tca9555: io_expander
+      number: 8
+    restore_mode: ALWAYS_ON
+
+sensor:
+  - platform: uptime
+    name: "Uptime"
+
+binary_sensor:
+  - platform: gpio
+    name: "Button Volume Down"
+    pin:
+      tca9555: io_expander
+      number: 9
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+  - platform: gpio
+    name: "Button Play Pause"
+    pin:
+      tca9555: io_expander
+      number: 10
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+  - platform: gpio
+    name: "Button Volume Up"
+    pin:
+      tca9555: io_expander
+      number: 11
+      inverted: true
+    filters:
+      - delayed_on: 10ms
