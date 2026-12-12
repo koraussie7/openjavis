@@ -143,6 +143,12 @@ fn every_golden_body_is_valid_json_or_plain_error() {
             // 4xx/5xx 는 평문이어도 된다(단, 200 인데 평문이면 위에서 걸린다).
             assert!(status >= 400, "{file}: 예상 밖 status {status}");
         }
+        // §6-1 게이트: PENDING_ALLOWED=false 가 되면 501 은 즉시 실패.
+        assert!(
+            ol_core::pending::allows_pending(status),
+            "{file}: 501 스텁이 남아 있다 — 주 6 게이트가 닫혔다(PLAN §6-1). \
+             구현하거나 E1 에게 golden 갱신을 요청하라."
+        );
     }
 }
 
@@ -163,4 +169,26 @@ fn boxed_traits_are_object_safe() {
     fn _runner(_: Box<dyn ol_core::TurnRunner>) {}
     fn _provider(_: Box<dyn ol_core::AgentProvider>) {}
     fn _voice(_: Box<dyn ol_core::VoiceEngineProvider>) {}
+}
+
+/// §6-1 게이트 자체를 검사한다. 이 테스트는 게이트가 **닫혔는지**를 감시한다.
+///
+/// * `PENDING_ALLOWED == true`  → 아직 P0/P1. 통과(경고성).
+/// * `PENDING_ALLOWED == false` → 주 6 이후. 501 이 하나라도 있으면 위 테스트가 실패한다.
+#[test]
+fn pending_gate_state_is_known() {
+    if ol_core::pending::PENDING_ALLOWED {
+        eprintln!("ℹ 501 게이트 열림(P0/P1) — 주 6 에 ol-core/src/pending.rs 의 PENDING_ALLOWED=false 로 전환");
+    } else {
+        // 게이트가 닫힌 상태에서는 501 이 존재하면 안 된다.
+        let idx = load("_index");
+        let pending: Vec<&str> = idx["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["status"].as_u64() == Some(501))
+            .filter_map(|r| r["path"].as_str())
+            .collect();
+        assert!(pending.is_empty(), "게이트 닫힘인데 501 이 남음: {pending:?}");
+    }
 }

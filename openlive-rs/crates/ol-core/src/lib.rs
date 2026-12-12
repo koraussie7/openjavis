@@ -7,6 +7,8 @@
 //!
 //! 원칙: 필드 이름은 TypeScript 응답과 1:1 이어야 UI 를 고치지 않는다.
 //!       알 수 없는 필드는 무시하지 않고 보존한다(`extra`) — 드리프트 감지용.
+pub mod pending;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

@@ -117,6 +117,31 @@ E4 Voice/Cap       [spike][voice/flow/cap ====================]
 - **모두 Phase 0 직후 동시 착수**. E2 의 ingress/launchd(WP2.4)는 **E3·E4·E2 나머지 완료 후**에만(Node 제거는 마지막).
 - 상시 상호검증: E1 이 골든 diff 로 3명의 산출을 계속 검문.
 
+### 6-1. 501 해제 게이트 (PENDING_ALLOWED)
+
+P0 기간에는 미구현 라우트가 `501 {error:"not_implemented", contract, owner, golden}` 을 반환하고,
+`golden_diff` 는 이를 **실패로 보지 않는다**. 이 유예는 **명시적으로 닫아야** 한다.
+
+| 단계 | 시점 | `PENDING_ALLOWED` | 확인 방법 |
+|---|---|---|---|
+| P0 | E1 Phase 0 | `true` | `golden.json("...").status == 501` 허용 |
+| P1 | 각 WP 착수 | `true` | 계속 허용 |
+| **P2 (게이트)** | **주 6 말 — 모든 WP 완료 보고 후, E2 의 WP2.4(ingress/launchd) 착수 직전** | **`false`** | `cargo test -p ol-core --test golden_diff` 가 501 을 **실패**로 보고 |
+| P3 | Node 제거 | `false` (유지) | 501 이 하나라도 있으면 CI red |
+
+**왜 주 6 인가:** Node 제거(WP2.4)는 "Rust 가 모든 라우트를 실제로 대답한다"는 전제 위에서만 가능하다.
+501 이 남은 채로 ingress 를 바꾸면 **그 라우트가 사용자에게 502/501 로 노출**된다.
+따라서 **501 → 0 을 확인한 뒤에만** Node 를 내린다. 되돌리기 비용이 비대칭이다.
+
+**게이트 체크리스트 (E1 이 수행, 주 6)**
+1. `cargo test -p ol-core --test golden_diff` — 501 0건
+2. `node scripts/capture-golden.mjs` 로 **현재 Node 응답 재캡처** → Rust 와 대조(스냅샷이 낡았을 수 있음)
+3. `grep -rn "not_implemented" crates/ol-server/src` — 0건
+4. 위 3개 통과 시 `PENDING_ALLOWED=false` 커밋 → **이 커밋이 WP2.4 착수 허가**
+
+> **규율:** 게이트를 통과하지 않고 WP2.4 를 시작하면, 이후 실패는 "기존 기능 회귀"로
+> 판정되어 원인 추적이 불가능해진다. 반드시 순서를 지킨다.
+
 ---
 
 ## 7. 동시 작업 안전 규칙 (요약)
