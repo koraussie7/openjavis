@@ -17,6 +17,8 @@ hound = { version = "3.5", optional = true }
 sherpa-rs = { version = "0.6.8", optional = true, features = ["tts", "download-binaries"] }
 
 [features]
+# Silero VAD — sherpa 에 내장된 silero_vad 를 쓴다(ort 추가 없음).
+vad-silero = ["sherpa"]
 default = []
 sherpa = ["dep:sherpa-rs", "dep:hound"]
 

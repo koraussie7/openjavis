@@ -16,6 +16,8 @@ pub mod chain;
 pub mod engine;
 pub mod resample;
 pub mod vad;
+#[cfg(feature = "vad-silero")]
+pub mod vad_silero;
 pub mod dictate;
 
 pub use catalog::{

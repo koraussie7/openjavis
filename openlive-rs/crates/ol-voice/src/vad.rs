@@ -17,6 +17,43 @@ pub enum FrameDecision {
     Speech,
 }
 
+/// VAD 백엔드 추상화 — 에너지 VAD 와 Silero 를 교체 가능하게 한다(WP4.5.1).
+///
+/// 왜 트레이트인가: Silero 는 ONNX 모델이 있어야 동작하고(네이티브 의존), 에너지 VAD 는
+/// 순수 계산이다. 기본 빌드(`default = []`)는 **네이티브 의존 없이** 순수 VAD 만 포함해야
+/// 하므로, 둘을 같은 타입으로 강제하면 안 된다. 호출측은 `Box<dyn VadBackend>` 로 받는다.
+pub trait VadBackend: Send {
+    /// 한 프레임을 밀어넣고 `(결정, utterance 완료 여부)` 를 돌려준다.
+    ///
+    /// `utterance_complete == true` 는 "직전까지 음성이었고 지금 침묵이 임계치를 넘었다"는
+    /// 뜻이다. 호출측은 이 시점에 누적 PCM 을 STT 로 보낸다.
+    fn feed(&mut self, pcm: &[i16]) -> (FrameDecision, bool);
+
+    /// 현재 음성 구간 중인가.
+    fn in_speech(&self) -> bool;
+
+    /// 상태 초기화(새 세션/새 스트림).
+    fn reset(&mut self);
+
+    /// 사람이 읽을 백엔드 이름(로그/진단용). 예: `energy`, `silero`.
+    fn name(&self) -> &'static str;
+}
+
+impl VadBackend for Vad {
+    fn feed(&mut self, pcm: &[i16]) -> (FrameDecision, bool) {
+        Vad::feed(self, pcm)
+    }
+    fn in_speech(&self) -> bool {
+        Vad::in_speech(self)
+    }
+    fn reset(&mut self) {
+        Vad::reset(self)
+    }
+    fn name(&self) -> &'static str {
+        "energy"
+    }
+}
+
 /// VAD 설정.
 #[derive(Debug, Clone, Copy)]
 pub struct VadConfig {
@@ -185,5 +222,50 @@ mod tests {
         vad.reset();
         assert!(!vad.in_speech());
         assert!(vad.decisions().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod backend_tests {
+    use super::*;
+
+    /// 기존 에너지 VAD 가 트레이트로도 **동일하게** 동작해야 한다(무회귀).
+    #[test]
+    fn energy_vad_via_trait_matches_direct() {
+        let frames: Vec<Vec<i16>> = (0..12)
+            .map(|i| if (3..8).contains(&i) { vec![8000; 320] } else { vec![0; 320] })
+            .collect();
+
+        let mut direct = Vad::new();
+        let mut via_trait: Box<dyn VadBackend> = Box::new(Vad::new());
+
+        for f in &frames {
+            assert_eq!(direct.feed(f), via_trait.feed(f));
+        }
+        assert_eq!(direct.in_speech(), via_trait.in_speech());
+    }
+
+    #[test]
+    fn backend_reports_its_name() {
+        let b: Box<dyn VadBackend> = Box::new(Vad::new());
+        assert_eq!(b.name(), "energy");
+    }
+
+    #[test]
+    fn utterance_completes_after_silence_run() {
+        let mut v = Vad::new();
+        // 음성 5프레임 -> in_speech
+        for _ in 0..5 {
+            v.feed(&vec![8000; 320]);
+        }
+        assert!(v.in_speech());
+        // 침묵 5프레임(min_silence_frames) -> 완료
+        let mut completed = false;
+        for _ in 0..5 {
+            let (_, c) = v.feed(&vec![0; 320]);
+            completed |= c;
+        }
+        assert!(completed);
+        assert!(!v.in_speech());
     }
 }
