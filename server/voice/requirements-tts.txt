@@ -1,0 +1,23 @@
+# TTS engine dependencies: OpenVoice V2 (vendor/OpenVoice) + Piper Korean fallback.
+#
+#   python3 -m pip install -r server/voice/requirements-tts.txt
+#
+# NOTE: OpenVoice is NOT on PyPI. It runs from vendor/OpenVoice (a git checkout of
+# myshell-ai/OpenVoice), which tts_engine.py adds to sys.path automatically.
+#
+# torch: PyTorch stopped shipping Intel-macOS (x86_64) wheels after 2.2.2. On an
+# Intel Mac install torch from conda-forge instead:
+#   micromamba create -n openvoice -c conda-forge "python=3.10" "pytorch<2.3" "pysoundfile"
+# On Apple Silicon / Linux the normal wheel works:
+#   pip install "torch>=2.1"
+numpy<2
+soundfile
+librosa
+eng_to_ipa
+inflect
+pypinyin
+unidecode
+cn2an
+wavmark
+whisper-timestamped
+piper-tts

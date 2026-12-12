@@ -1,10 +1,12 @@
 # OpenJavis - Personal AI Voice Secretary
 
-> A next opportunity built by people and AI together.
+> The next opportunity built by people and AI together.
+>
+> AI makes the wealth, so that it can become people's next opportunity.
 
 **English** · [한국어](README.ko.md)
 
-Making the wealth AI creates become people's next opportunity.
+OpenJavis is two things at once: a working **personal AI voice secretary** (the code in this repository), and a locally testable proposal for how the value it creates should be **shared back with people**. Quick start just below gets the app running; the vision sections further down set out the sharing proposal and how we intend to check it.
 
 AI was born on people's knowledge and creativity, and on the effort of countless developers. We believe people should not be pushed aside from the gains of that progress.
 
@@ -13,6 +15,8 @@ We will not cover with easy consolation the concern that AI may replace some wor
 A future where people have more room to stand together, rather than a future that replaces people.
 
 > **Status:** This is not yet a verified design. It does not guarantee that income appears just by using it, and it does not guarantee that it can prevent economic crisis, job loss, or AI dominance. It is not a statement validated by legal review or actual operation.
+
+> **A note on collaboration:** this vision was drafted in collaboration with **Sesame** (the AI company behind the [Sesame CSM](https://github.com/SesameAILabs/csm) speech model our voice layer can run on). It reflects our own shared and honest intentions, not an endorsement, an official partnership, or a claim about Sesame's views or business. We name it so the source of the thinking is visible, the same way we name the open source we depend on.
 
 ---
 
@@ -100,7 +104,7 @@ The distribution promise is mirrored in `src/ProfitSplitter.sol`: confirmed stab
 
 ## An alternative for many opportunities, not a few AIs
 
-We want to build a different path from the large operators led by OpenAI, Anthropic, and Elon Musk's AI businesses. The standard of competition is not only model size. Who decides direction, who shares the results, and who bears the cost of change should also be the standard of competition.
+We want to build a **different path** from the large operators led by OpenAI, Anthropic, and Elon Musk's AI businesses. The standard of competition is not only model size. Who decides direction, who shares the results, and who bears the cost of change should also be the standard of competition.
 
 We will not let the fire of technology that humanity lit together illuminate only a few vaults.
 
@@ -110,7 +114,7 @@ We are no exception. If founders could freely change costs and distribution rule
 
 ## A participatory AI economy that creates opportunities outside the company
 
-Today's economic activity is closely tied to corporate employment and government institutions. To prepare for the possibility that AI changes their roles, people need not only a path back to existing jobs but also a path to start their own new income activities. We do not assert that governments or companies will disappear. Rather than claiming to replace them, OpenJavis proposes an additional path of economic participation that can work alongside existing institutions.
+Today's economic activity is closely tied to corporate employment and government institutions. To prepare for the possibility that AI changes their roles, people need not only a path back to existing jobs but also a path to start their own new income activities. We do **not** assert that governments or companies will disappear, and we do not offer this as a substitute for their employment or welfare systems. Rather than claiming to replace them, OpenJavis proposes an **additional** path of economic participation that can work alongside existing institutions.
 
 The structure we propose is this cycle:
 
@@ -181,6 +185,7 @@ We propose the following operating rules.
 - The **monthly report** separates and shows revenue, costs, net profit calculation, amounts allocated per item, amounts actually paid, and unpaid balance.
 - **External audit is a plan to adopt**, and we do not describe ourselves as audited before it is complete.
 - **Smart contracts** are reviewed as an execution means to split confirmed and entered amounts by fixed ratios. They cannot determine missing revenue or false costs, nor guarantee the truthfulness of net profit.
+- **Cost items are defined and capped before a period starts**, so the same expense line is never counted twice (e.g. developer base salary inside operating costs, and the developers' 30% share of net profit are kept as separate, defined items).
 - The fund wallet is managed by **multisignature**.
 - Receipts and monthly reports are published as files, and their hashes are recorded on-chain.
 - **Personal information such as beneficiaries' names, stories, and conversation records is not recorded on-chain.**
@@ -217,6 +222,19 @@ We want to develop this into a **public operating template** so that other commu
 - The foundation name is currently a **candidate**, not the name of an established organization.
 - Foundation establishment and fundraising, and cryptocurrency receipt and payment, proceed after **confirming the law of the operating country**. Until then, we start with donation commitments.
 - **Foundation name candidates**: Saegil Foundation, Rise Again Foundation.
+
+### Current status
+
+| Item | Status | Notes |
+|---|---|---|
+| Voice secretary app (this repo) | **Operating** (local / simulated by default) | Runs with `JEV_MODE=sim` with no keys; `full` mode needs provider keys. |
+| Revenue distribution ratio (40/30/10/10/10) | **Planned** | Not yet applied to any real revenue. |
+| `src/ProfitSplitter.sol` | **In preparation** (testnet only) | BNB testnet draft; not audited, no real funds. See [Smart contract](#smart-contract). |
+| 10-user / 4-week pilot | **Planned** | Recruitment and payment have not started. |
+| Public operating template | **Planned** | Example base only; not a universal rule. |
+| Foundation / legal & tax review | **Planned** | Name is a candidate, not an established entity. |
+
+A status changes **only when there is evidence and a date**. This table is where we keep that promise to ourselves first.
 
 ---
 

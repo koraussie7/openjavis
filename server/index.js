@@ -35,7 +35,8 @@ import {
   isReady as toonstoreReady,
   health as toonstoreHealth,
 } from './adapters/toonstore.js';
-import { warmLocalLLM } from './adapters.js';
+import { warmLocalLLM, asr as asrAssembly, tts as synthesize } from './adapters.js';
+import { transcribeCohere, cohereKey, cohereLanguages } from './voice/cohere.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -64,6 +65,76 @@ app.get('/api/health', async (_req, res) => {
   const base = healthPayload();
   const ts = await toonstoreHealth();
   res.json({ ...base, toonstore: ts });
+});
+
+// --- Voice loop: STT in, TTS out ----------------------------------------
+// The browser's VAD ends the turn, so both sides are request/response rather
+// than sockets. STT takes raw 16 kHz mono Float32 PCM (what the page already
+// holds) and answers { text }. TTS takes { text } and answers a WAV file.
+//
+//   STT  engine=cohere (default) -> Cohere cloud, else AssemblyAI, else 503
+//   TTS  OpenVoice V2 local if up, else ElevenLabs; 503 if neither is configured
+app.post('/api/voice/stt',
+  express.raw({ type: '*/*', limit: '8mb' }),
+  async (req, res) => {
+    const engine = String(req.query.engine || 'cohere');
+    const lang = req.query.lang ? String(req.query.lang) : undefined;
+    const pcm = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!pcm.length || pcm.length % 4 !== 0) {
+      return res.status(400).json({ error: 'body must be raw Float32 PCM (16 kHz mono)' });
+    }
+    const samples = new Float32Array(Uint8Array.from(pcm).buffer); // copy: a pool buffer may be unaligned
+
+    if (engine === 'cohere' || engine === 'cohere-nano') {
+      if (lang && !cohereLanguages().includes(lang)) {
+        return res.status(400).json({ error: 'language-not-supported', languages: cohereLanguages() });
+      }
+      try {
+        // One on-device attempt only when a key is truly absent and COHERE_LOCAL is on.
+        const heard = await transcribeCohere(samples, lang, undefined, {
+          useLocalIfNoKey: !cohereKey() && process.env.COHERE_LOCAL === '1',
+        });
+        return res.json({ text: heard.text, engine: 'cohere' });
+      } catch (err) {
+        const local = String(err?.message || '').includes('cohere-key-missing')
+          ? 'no Cohere key (set COHERE_API_KEY or COHERE_LOCAL=1)'
+          : String(err?.message || err);
+        // Fall through to AssemblyAI when it is configured, so a key-less host still talks.
+        if (!process.env.ASSEMBLYAI_API_KEY) return res.status(503).json({ error: local });
+        console.warn('[voice.stt] cohere failed, falling back to AssemblyAI:', local);
+      }
+    } else if (engine !== 'assemblyai') {
+      return res.status(400).json({ error: 'unknown speech-to-text engine' });
+    }
+
+    const text = await asrAssembly(pcm);
+    if (text == null) return res.status(503).json({ error: 'no speech-to-text provider available' });
+    res.json({ text, engine: 'assemblyai' });
+  });
+
+app.post('/api/voice/tts', async (req, res) => {
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'text is required' });
+  if (text.length > 2_000) return res.status(413).json({ error: 'text is longer than 2000 chars' });
+  const voice = req.body?.voice ? String(req.body.voice) : undefined;
+  let b64;
+  try {
+    b64 = await synthesize(text, voice);
+  } catch (err) {
+    console.error('[voice.tts] failed:', err?.message || err);
+    return res.status(502).json({ error: String(err?.message || err) });
+  }
+  if (!b64) {
+    return res.status(503).json({ error: 'no TTS provider available (start OpenVoice on :9090 or set ELEVENLABS_API_KEY)' });
+  }
+  // OpenVoice replies WAV; ElevenLabs replies MP3. Label the bytes honestly so
+  // a player (and the browser) can pick the right decoder.
+  const buf = Buffer.from(b64, 'base64');
+  const wav = buf.subarray(0, 4).toString('latin1') === 'RIFF';
+  res.setHeader('content-type', wav ? 'audio/wav' : 'audio/mpeg');
+  res.setHeader('content-length', String(buf.length));
+  res.setHeader('cache-control', 'no-store');
+  res.send(buf);
 });
 
 // Persona editor: GET returns the whole list; PUT replaces; PATCH applies a partial edit.

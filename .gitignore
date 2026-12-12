@@ -34,3 +34,8 @@ server.pid
 # PlatformIO build artifacts
 firmware/esp32/.pio/
 firmware/esp32/.vscode/
+
+
+# Added by cargo
+
+/target
