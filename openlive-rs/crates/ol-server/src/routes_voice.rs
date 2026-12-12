@@ -34,6 +34,7 @@ use axum::{
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+use ol_core::VoiceEngineProvider as _;
 use ol_voice::VoiceEngine;
 
 /// 501 본문 — E1 계약(`ol_core::pending::NotImplemented`)과 같은 필드.
@@ -137,15 +138,72 @@ pub async fn tts(
         );
     }
 
-    // 첫 후보가 준비돼 있어도 합성 자체가 미구현 → 501 (빈 오디오를 성공으로 내보내지 않는다).
-    not_implemented(
-        "/voice/tts",
-        "audio/mpeg | audio/wav",
-        &format!(
-            "엔진 체인 해석 완료 (chain={:?}, selected={}). 합성은 E4 의 ort/sherpa 연동 대기",
-            chain, chain[0]
-        ),
+    // ★ 실제 합성 시도 — 사다리 순서대로. WP4.4.
+    //   E4 가 Ok(WAV) 를 주면 200, Err 면 사유 접두어로 501/503 을 정한다.
+    let text = body.get("text").and_then(|v| v.as_str()).unwrap_or("");
+    let voice = body.get("voice").and_then(|v| v.as_str());
+    let mut last_err = String::new();
+    for candidate in &chain {
+        match engine.synthesize(candidate, text, voice).await {
+            Ok(wav) if !wav.is_empty() => {
+                // 빈 바이트를 200 으로 내보내면 무음이 "정상 응답"으로 보인다 — 금지.
+                return (
+                    StatusCode::OK,
+                    [
+                        ("content-type", "audio/wav"),
+                        ("x-voice-engine", candidate.as_str()),
+                    ],
+                    wav,
+                )
+                    .into_response();
+            }
+            Ok(_) => {
+                last_err = format!("engine_unimplemented: {candidate} 가 빈 오디오를 반환");
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    synth_error_to_response("/voice/tts", "audio/wav", &chain, last_err)
+}
+
+/// E4 의 `Err("사유: 설명")` → HTTP 응답.
+///
+/// 사유 접두어 계약(`ol-voice::engine`):
+/// - `no_engine:`            → 501 reason=no_engine       (설치/준비 없음)
+/// - `engine_unimplemented:` → 501 reason=engine_unimplemented (feature 미활성)
+/// - `engine_load_failed:`   → 503 reason=engine_load_failed   (모델 파일 손상 등)
+fn synth_error_to_response(path: &str, contract: &str, chain: &[String], err: String) -> Response {
+    let (reason, detail) = match err.split_once(": ") {
+        Some((r, d)) if r.chars().all(|c| c.is_ascii_lowercase() || c == '_') => (r, d),
+        _ => ("engine_unimplemented", err.as_str()),
+    };
+    if reason == "engine_load_failed" {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "error": "engine_load_failed",
+                "owner": "E4",
+                "path": path,
+                "chain": chain,
+                "detail": detail,
+            })),
+        )
+            .into_response();
+    }
+    (
+        StatusCode::NOT_IMPLEMENTED,
+        Json(json!({
+            "error": "not_implemented",
+            "contract": contract,
+            "owner": "E4",
+            "golden": format!("golden/api/{}", path.trim_start_matches('/').replace('/', "_")),
+            "path": path,
+            "reason": reason,
+            "chain": chain,
+            "detail": detail,
+        })),
     )
+        .into_response()
 }
 
 /// `POST /voice/stt?engine=&lang=` — PCM → 텍스트.
@@ -178,18 +236,30 @@ pub async fn stt(
             &format!("설치·실행 가능한 ASR 엔진이 없다 (requested={engine_id})"),
         );
     }
-    let selected = chain[0].clone();
-
-    not_implemented(
-        "/voice/stt",
-        "text/plain",
-        &format!(
-            "엔진 체인 해석 완료 (chain={:?}, selected={}, bytes={}). 전사는 E4 의 ort/sherpa 연동 대기",
-            chain,
-            selected,
-            body.len()
-        ),
-    )
+    // ★ 실제 전사 시도 — raw PCM(또는 WAV) 을 그대로 넘긴다. E4 가 형식을 판별한다.
+    let mut last_err = String::new();
+    for candidate in &chain {
+        match engine.transcribe(candidate, &body).await {
+            Ok(text) if !text.trim().is_empty() => {
+                return (
+                    StatusCode::OK,
+                    [
+                        ("content-type", "application/json"),
+                        ("x-voice-engine", candidate.as_str()),
+                    ],
+                    Json(json!({ "text": text.trim() })).to_string(),
+                )
+                    .into_response();
+            }
+            Ok(_) => {
+                // 빈 전사를 200 으로 내보내면 UI 는 "인식 결과 없음"처럼 보인다.
+                // 실제로는 엔진/오디오 문제일 수 있으므로 501 로 알린다.
+                last_err = format!("engine_unimplemented: {candidate} 가 빈 전사를 반환");
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    synth_error_to_response("/voice/stt", "text/plain", &chain, last_err)
 }
 
 /// `GET /voice/models` — 에이전트가 지원하는 엔진 목록(Node 는 8121 에서 조회).
