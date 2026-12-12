@@ -18,6 +18,12 @@
 //! 모델 경로는 환경변수에서 주입. env 변수가 없으면 기존 스텁(빈 결과)으로 폴백.
 
 #[cfg(feature = "sherpa")]
+/// `/voice/stt` 가 받는 raw PCM 의 표준 샘플레이트.
+///
+/// Node 원본(`services/agent/src/voice/routes.ts`)이 클라이언트에서 16kHz mono s16le 를
+/// 보내도록 규정한다. WAV 가 오면 헤더에서 읽은 값을 우선한다.
+pub const STT_SAMPLE_RATE: u32 = 16_000;
+
 use std::sync::Mutex;
 
 use crate::chain::{resolve_stt_chain, resolve_tts_chain};
@@ -30,6 +36,8 @@ pub struct VoiceEngine {
     sherpa_tts: Option<Mutex<sherpa_backend::SherpaTts>>,
     #[cfg(feature = "sherpa")]
     sherpa_stt: Option<Mutex<sherpa_backend::SherpaStt>>,
+    /// 초기화 실패 사유(있으면 501 detail 에 실어 보낸다).
+    init_error: Option<String>,
 }
 
 impl VoiceEngine {
@@ -42,6 +50,7 @@ impl VoiceEngine {
             sherpa_tts: None,
             #[cfg(feature = "sherpa")]
             sherpa_stt: None,
+            init_error: None,
         };
         engine.init_sherpa();
         Ok(engine)
@@ -55,6 +64,7 @@ impl VoiceEngine {
             sherpa_tts: None,
             #[cfg(feature = "sherpa")]
             sherpa_stt: None,
+            init_error: None,
         };
         engine.init_sherpa();
         engine
@@ -62,12 +72,32 @@ impl VoiceEngine {
 
     /// 환경변수에서 sherpa 백엔드를 초기화한다. 모델 경로가 없으면 None.
     #[cfg(feature = "sherpa")]
+    /// 환경변수에서 sherpa 백엔드를 초기화한다.
+    ///
+    /// ★ 실패를 **조용히 버리지 않는다.** 이전 구현은 `if let Ok(..)` 로 무시해서
+    ///   "모델 경로는 맞는데 왜 501 이지"를 로그 없이 추적해야 했다.
+    ///   이제 실패 사유를 `init_error` 에 보관하고, `synthesize` 의 Err 메시지에 포함한다.
     fn init_sherpa(&mut self) {
-        if let Ok(tts) = sherpa_backend::SherpaTts::from_env() {
-            self.sherpa_tts = Some(Mutex::new(tts));
+        match sherpa_backend::SherpaTts::from_env() {
+            Ok(tts) => self.sherpa_tts = Some(Mutex::new(tts)),
+            Err(e) => {
+                // 환경변수가 아예 없으면 정상(모델 미설치) 이므로 조용히 넘어간다.
+                if std::env::var_os("SHERPA_TTS_MODEL").is_some() {
+                    eprintln!("[ol-voice] sherpa TTS 초기화 실패: {e}");
+                    self.init_error = Some(format!("engine_load_failed: TTS 초기화 실패 — {e}"));
+                }
+            }
         }
-        if let Ok(stt) = sherpa_backend::SherpaStt::from_env() {
-            self.sherpa_stt = Some(Mutex::new(stt));
+        match sherpa_backend::SherpaStt::from_env() {
+            Ok(stt) => self.sherpa_stt = Some(Mutex::new(stt)),
+            Err(e) => {
+                if std::env::var_os("SHERPA_STT_ENCODER").is_some() {
+                    eprintln!("[ol-voice] sherpa STT 초기화 실패: {e}");
+                    self.init_error.get_or_insert(format!(
+                        "engine_load_failed: STT 초기화 실패 — {e}"
+                    ));
+                }
+            }
         }
     }
 
@@ -76,7 +106,25 @@ impl VoiceEngine {
 
     /// 사용 가능한 TTS 엔진 사다리를 만든다 (primary → fallback 순).
     pub fn tts_chain(&self, primary: &str, preferred: Option<&[String]>) -> Vec<String> {
+        // ★ 런타임에 실제로 로드된 백엔드가 있으면 그것을 정답으로 본다.
+        //
+        // 카탈로그(`golden/voice_engines.json`)의 `installed` 는 **캡처 시점의 UI 상태**다.
+        // 운영자는 모델을 나중에 넣고 `OPENLIVE_TTS_MODEL` 을 지정할 수 있으므로,
+        // 카탈로그 플래그로 걸러버리면 "모델은 있는데 501" 이 된다(실측으로 확인).
+        let runtime_tts = {
+            #[cfg(feature = "sherpa")]
+            {
+                self.sherpa_tts.is_some()
+            }
+            #[cfg(not(feature = "sherpa"))]
+            {
+                false
+            }
+        };
         resolve_tts_chain(primary, preferred, |id| {
+            if runtime_tts {
+                return true;
+            }
             self.catalog.iter().any(|f| {
                 f.kind == "tts"
                     && f.variants.iter().any(|v| v.id == id && v.installed && v.runnable)
@@ -86,7 +134,20 @@ impl VoiceEngine {
 
     /// 사용 가능한 STT 엔진 사다리를 만든다 (primary → fallback 순).
     pub fn stt_chain(&self, primary: &str, preferred: Option<&[String]>) -> Vec<String> {
+        let runtime_stt = {
+            #[cfg(feature = "sherpa")]
+            {
+                self.sherpa_stt.is_some()
+            }
+            #[cfg(not(feature = "sherpa"))]
+            {
+                false
+            }
+        };
         resolve_stt_chain(primary, preferred, |id| {
+            if runtime_stt {
+                return true;
+            }
             self.catalog.iter().any(|f| {
                 f.kind == "asr"
                     && f.variants.iter().any(|v| v.id == id && v.installed && v.runnable)
@@ -103,6 +164,7 @@ impl Default for VoiceEngine {
             sherpa_tts: None,
             #[cfg(feature = "sherpa")]
             sherpa_stt: None,
+            init_error: None,
         }
     }
 }
@@ -122,21 +184,38 @@ impl ol_core::VoiceEngineProvider for VoiceEngine {
     ) -> BoxFut<'_, Result<Vec<u8>, String>> {
         let engine = engine.to_string();
         let text = text.to_string();
-        let available = self.catalog.iter().any(|f| {
-            f.variants.iter().any(|v| v.id == engine && v.runnable && v.installed)
-        });
+        // ★ 판정 순서: 런타임 백엔드 → 카탈로그.
+        //
+        // 카탈로그의 `installed` 는 캡처 시점 UI 상태라, 운영자가 모델을 나중에 넣으면
+        // false 로 남는다. 런타임 백엔드가 실제로 로드됐다면 그것이 진실이다.
+        // (이 순서를 뒤집으면 "모델이 있는데 501" 이 된다 — 실측으로 확인)
+        #[cfg(feature = "sherpa")]
+        let runtime_ready = self.sherpa_tts.is_some();
+        #[cfg(not(feature = "sherpa"))]
+        let runtime_ready = false;
+        let available = runtime_ready
+            || self.catalog.iter().any(|f| {
+                f.variants.iter().any(|v| v.id == engine && v.runnable && v.installed)
+            });
         Box::pin(async move {
             if !available {
-                return Err(format!("TTS 엔진 준비 안 됨: {engine}"));
+                // 사유 접두어는 E2(routes_voice)가 501 reason 으로 매핑한다.
+                return Err(match &self.init_error {
+                    Some(e) => e.clone(),
+                    None => format!("no_engine: TTS 엔진 준비 안 됨: {engine}"),
+                });
             }
-            // sherpa 백엔드가 있으면 실제 합성
             #[cfg(feature = "sherpa")]
             if let Some(tts) = &self.sherpa_tts {
-                let mut tts = tts.lock().map_err(|e| format!("TTS mutex poisoned: {e}"))?;
+                let mut tts = tts
+                    .lock()
+                    .map_err(|e| format!("engine_load_failed: TTS mutex poisoned: {e}"))?;
                 return tts.synthesize(&text, 0, 1.0);
             }
-            // 스텁: 빈 오디오 (호출측이 오디오 드라이버와 연결)
-            Ok(Vec::new())
+            // ★ 빈 Vec 을 Ok 로 돌려주면 호출측이 200 + 무음 오디오를 내보낸다.
+            //   사용자에게는 "음성이 나오지 않는 정상 응답"으로 보이는 최악의 실패 모드다.
+            //   그래서 스텁은 반드시 Err. HTTP 매핑(501)은 E2 가 한다.
+            Err("engine_unimplemented: sherpa feature 미활성 — --features sherpa 로 빌드해야 합성 가능".to_string())
         })
     }
 
@@ -147,16 +226,26 @@ impl ol_core::VoiceEngineProvider for VoiceEngine {
         Box::pin(async move {
             #[cfg(feature = "sherpa")]
             if let Some(stt) = &self.sherpa_stt {
-                match sherpa_backend::decode_wav_to_samples(&audio) {
-                    Ok((sample_rate, samples)) => {
-                        let mut stt = stt.lock().map_err(|e| format!("STT mutex poisoned: {e}"))?;
-                        return stt.transcribe(sample_rate, &samples);
-                    }
-                    Err(e) => return Err(e),
+                // ★ /voice/stt 는 **raw PCM**(16kHz mono s16le)을 보낸다.
+                //   hound 로 항상 디코딩하면 "RIFF 헤더 없음" 에러가 난다.
+                //   먼저 WAV 시그니처를 확인하고, 아니면 raw 로 해석한다.
+                let (sample_rate, samples) = if audio.starts_with(b"RIFF") {
+                    sherpa_backend::decode_wav_to_samples(&audio)?
+                } else {
+                    (STT_SAMPLE_RATE, sherpa_backend::pcm_s16le_to_samples(&audio))
+                };
+                if samples.is_empty() {
+                    return Err("no_engine: 오디오 샘플이 없다(빈 PCM)".to_string());
                 }
+                let mut stt = stt
+                    .lock()
+                    .map_err(|e| format!("engine_load_failed: STT mutex poisoned: {e}"))?;
+                return stt.transcribe(sample_rate, &samples);
             }
-            // 스텁: 빈 전사
-            Ok(String::new())
+            Err(match &self.init_error {
+                Some(e) => e.clone(),
+                None => "engine_unimplemented: sherpa feature 미활성 — --features sherpa 로 빌드해야 전사 가능".to_string(),
+            })
         })
     }
 }
@@ -300,6 +389,16 @@ mod sherpa_backend {
         Ok(buf)
     }
 
+    /// raw PCM(s16le, mono) → f32 샘플. 홀수 바이트는 버린다.
+    ///
+    /// `/voice/stt` 의 body 는 WAV 가 아니라 **헤더 없는 PCM** 이다(실측 계약).
+    /// 이 함수가 없으면 hound 가 "RIFF 헤더 없음" 으로 실패해 STT 가 항상 501 이 된다.
+    pub fn pcm_s16le_to_samples(pcm: &[u8]) -> Vec<f32> {
+        pcm.chunks_exact(2)
+            .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / i16::MAX as f32)
+            .collect()
+    }
+
     /// WAV 바이트를 (sample_rate, f32 samples) 로 디코딩한다.
     pub fn decode_wav_to_samples(wav_bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
         use std::io::Cursor;
@@ -404,11 +503,51 @@ mod tests {
         assert!(r.is_err(), "설치 안 된 TTS 엔진은 에러");
     }
 
+    /// ★ 회귀 방지: `sherpa` feature 없이 **빈 문자열 Ok** 을 반환하면 안 된다.
+    ///
+    /// 이전에는 `Ok(String::new())` 였고, 그 결과 `/voice/stt` 가 200 + 빈 자막을 냈다.
+    /// 사용자에게는 "인식했는데 아무 말도 안 했다"로 보이는 최악의 실패 모드다.
+    /// 이제는 반드시 `Err(engine_unimplemented:...)`.
+    #[cfg(not(feature = "sherpa"))]
     #[tokio::test]
-    async fn transcribe_returns_string() {
+    async fn transcribe_without_feature_errors_not_empty_ok() {
         let eng = VoiceEngine::from_json(CATALOG_JSON).unwrap();
-        let r = eng.transcribe("nemotron-en-160ms-int8", &[0, 1, 2]).await;
-        assert!(r.is_ok());
+        let r = eng.transcribe("nemotron-en-160ms-int8", &[0, 1, 2, 3]).await;
+        let err = r.expect_err("feature 없이는 Err 여야 한다(빈 Ok 금지)");
+        assert!(err.starts_with("engine_unimplemented:"), "사유 접두어: {err}");
+    }
+
+    /// 같은 이유로 TTS 스텁도 Ok(빈 Vec) → Err 이어야 한다.
+    #[cfg(not(feature = "sherpa"))]
+    #[tokio::test]
+    async fn synthesize_without_feature_errors_not_empty_ok() {
+        let eng = VoiceEngine::from_json(CATALOG_JSON).unwrap();
+        let r = eng.synthesize("supertonic-3", "안녕", None).await;
+        // 엔진이 설치돼 있지 않으면 no_engine, 설치돼 있으면 engine_unimplemented.
+        match r {
+            Ok(bytes) => panic!("빈 결과를 Ok 로 반환하면 안 된다 (len={})", bytes.len()),
+            Err(e) => assert!(
+                e.starts_with("no_engine:") || e.starts_with("engine_unimplemented:"),
+                "사유 접두어 필요: {e}"
+            ),
+        }
+    }
+
+    /// raw PCM 디코딩 — `/voice/stt` 가 WAV 없이 동작하려면 필수.
+    #[test]
+    fn pcm_s16le_decoding() {
+        #[cfg(feature = "sherpa")]
+        {
+            // +1.0, 0.0, -1.0 에 해당하는 s16le
+            let pcm = [0xff, 0x7f, 0x00, 0x00, 0x01, 0x80];
+            let s = sherpa_backend::pcm_s16le_to_samples(&pcm);
+            assert_eq!(s.len(), 3);
+            assert!((s[0] - 1.0).abs() < 1e-4);
+            assert!(s[1].abs() < 1e-6);
+            assert!((s[2] + 1.0).abs() < 1e-4);
+            // 홀수 바이트는 버린다
+            assert_eq!(sherpa_backend::pcm_s16le_to_samples(&[1, 2, 3]).len(), 1);
+        }
     }
 
     #[cfg(feature = "sherpa")]
