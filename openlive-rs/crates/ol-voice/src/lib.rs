@@ -13,6 +13,7 @@
 
 pub mod catalog;
 pub mod chain;
+pub mod capture;
 pub mod engine;
 pub mod resample;
 pub mod vad;

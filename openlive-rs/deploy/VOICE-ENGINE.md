@@ -97,3 +97,26 @@ DYLD_LIBRARY_PATH=$PWD/target/release ./ol-server
 **모델 선택 주의:** 반드시 **opset 15** 변형을 써야 한다. sherpa-rs 는
 `input/state/sr → output/stateN` 형태를 하드코딩하며, HuggingFace 의 최신 배포본
 (opset 17/19, v5 컨텍스트)은 로드되지 않는다.
+
+## system audio 캡처 (WP4.5.2 선행)
+
+마이크는 내 목소리만 잡는다. 회의 상대방 목소리를 받으려면 system audio 가 필요하다.
+
+```bash
+# 1) Swift 헬퍼 빌드 (macOS 13+ 전용)
+cd crates/ol-voice/src/capture && swiftc -O sck_capture.swift -o sck_capture
+cp sck_capture /opt/openlive/bin/
+
+# 2) 권한: 시스템 설정 > 개인정보 보호 > 화면 기록 에 추가
+
+# 3) 실행
+OPENLIVE_SCK_HELPER=/opt/openlive/bin/sck_capture ./ol-server
+```
+
+| OS | 상태 |
+|---|---|
+| macOS 13+ | **실측 검증** (peak 0.1749) |
+| Linux (PipeWire) | 미구현 — `Unsupported` |
+| Windows (WASAPI) | 미구현 — `Unsupported` |
+
+자세한 내용: `crates/ol-voice/src/capture/README.md`
