@@ -9,3 +9,7 @@ description = "TTS/STT fallback chain (OpenCrabs 이식) — 순수 함수 + 골
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+ol-core.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

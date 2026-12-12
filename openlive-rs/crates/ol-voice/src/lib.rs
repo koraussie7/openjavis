@@ -13,6 +13,9 @@
 
 pub mod catalog;
 pub mod chain;
+pub mod engine;
+pub mod vad;
+pub mod dictate;
 
 pub use catalog::{
     find, Catalog, CatalogExt, CatalogFamily, CatalogVariant, EngineKind,
@@ -21,6 +24,9 @@ pub use chain::{
     resolve_chain, resolve_stt_chain, resolve_tts_chain, run_chain, usable_in, ChainExhausted,
     ChainFailure, DEFAULT_STT_CHAIN, DEFAULT_TTS_CHAIN, DEFAULT_TTS_CHAIN_EN,
 };
+pub use engine::{VoiceEngine, engine_ready, engine_languages};
+pub use vad::{Vad, VadConfig, FrameDecision};
+pub use dictate::{Dictate, DictateState, DictateResult};
 
 #[cfg(test)]
 mod tests {

@@ -20,6 +20,8 @@ members = [
   "crates/ol-memory",
   "crates/ol-voice",
   "crates/ol-server",
+  "crates/ol-flow",
+  "crates/ol-cap",
   "native/ol-input",
 ]
 
@@ -50,6 +52,7 @@ axum = { version = "0.7", features = ["ws"] }
 tower-http = { version = "0.5", features = ["cors", "trace"] }
 tower = { version = "0.5", features = ["util"] }
 futures-util = "0.3"
+ol-core = { path = "crates/ol-core" }
 
 # openlive-cu 의 크레이트 의존성은 native/openlive-cu/Cargo.toml (자체 workspace) 에 있다.
 

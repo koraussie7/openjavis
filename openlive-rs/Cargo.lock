@@ -974,9 +974,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ol-cap"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ol-core"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ol-flow"
+version = "0.1.0"
+dependencies = [
+ "ol-core",
  "serde",
  "serde_json",
 ]
@@ -1047,8 +1064,10 @@ dependencies = [
 name = "ol-voice"
 version = "0.1.0"
 dependencies = [
+ "ol-core",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
