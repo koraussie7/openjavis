@@ -1,7 +1,7 @@
 #!/bin/bash
 # 브리지 실행 래퍼 — 토큰은 파일에서 읽는다(비밀을 plist 에 넣지 않는다).
 set -euo pipefail
-APP_DIR="${APP_DIR:-$HOME/CodeGPT/openjavis-rust}"
+APP_DIR="${APP_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 RUNTIME="${RUNTIME:-$HOME/.openlive-runtime}"
 export BRIDGE_PORT="${BRIDGE_PORT:-8789}"
 export BRIDGE_HOST="${BRIDGE_HOST:-127.0.0.1}"

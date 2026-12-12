@@ -3,7 +3,7 @@
 # 이유: 헬퍼는 시작 시 --token-file 을 읽고 **삭제**하므로, 고정 파일을 재사용할 수 없다.
 # 이 래퍼가 토큰을 만들고, 브리지가 읽을 수 있게 별도 파일(.bridge-token)에 둔다.
 set -euo pipefail
-APP_DIR="${APP_DIR:-$HOME/CodeGPT/openjavis-rust}"
+APP_DIR="${APP_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 RUNTIME="${RUNTIME:-$HOME/.openlive-runtime}"
 BIN="$APP_DIR/native/openlive-cu/target/debug/openlive-cu"
 SOCK="$RUNTIME/cu.sock"
