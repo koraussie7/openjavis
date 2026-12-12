@@ -14,6 +14,7 @@
 pub mod catalog;
 pub mod chain;
 pub mod engine;
+pub mod resample;
 pub mod vad;
 pub mod dictate;
 

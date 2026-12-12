@@ -394,9 +394,8 @@ mod sherpa_backend {
     /// `/voice/stt` 의 body 는 WAV 가 아니라 **헤더 없는 PCM** 이다(실측 계약).
     /// 이 함수가 없으면 hound 가 "RIFF 헤더 없음" 으로 실패해 STT 가 항상 501 이 된다.
     pub fn pcm_s16le_to_samples(pcm: &[u8]) -> Vec<f32> {
-        pcm.chunks_exact(2)
-            .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / i16::MAX as f32)
-            .collect()
+        // 구현은 resample 모듈로 단일화했다(중복 제거, WP4.5.0).
+        crate::resample::pcm_i16_to_f32(pcm)
     }
 
     /// WAV 바이트를 (sample_rate, f32 samples) 로 디코딩한다.
