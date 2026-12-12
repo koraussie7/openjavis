@@ -222,17 +222,20 @@ pub trait AgentProvider: Send + Sync {
 
 /// TTS/STT 엔진 능력 — `GET /voice/engines` 의 항목(= golden/api/voice_engines.json)
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VoiceVariant {
     pub id: String,
     /// 정렬·표시용 이름
     pub name: String,
-    #[serde(default)]
+    #[serde(default, alias = "legacyId")]
     pub legacy_id: Option<String>,
     pub runnable: bool,
     pub installed: bool,
     #[serde(default)]
     pub languages: Vec<String>,
-    #[serde(default)]
+    /// golden 은 마스킹 시 `"<NUMBER>"` 문자열을 쓰므로 숫자/문자열 둘 다 받는다.
+    /// (마스킹 없이 캡처하면 값이 호스트마다 달라 golden 이 무의미해진다.)
+    #[serde(default, deserialize_with = "de_u64_or_masked")]
     pub size_bytes: u64,
     #[serde(default)]
     pub quality: String,
@@ -242,6 +245,7 @@ pub struct VoiceVariant {
 
 /// 카탈로그 패밀리 — `VoiceCatalog` 의 항목.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VoiceFamily {
     pub family: String,
     /// `tts` | `asr` | `speaker` | `addressee`
@@ -308,6 +312,29 @@ pub struct ConnectorList {
     pub connectors: Vec<Value>,
     #[serde(default)]
     pub problems: Vec<String>,
+}
+
+/// `42` 또는 `"<NUMBER>"`(마스킹 토큰) 를 받아 u64 로. 마스킹된 값은 0.
+///
+/// golden 은 비결정적 숫자를 `<NUMBER>` 문자열로 마스킹한다(`scripts/capture-golden.mjs`).
+/// 계약 타입이 이를 수용하지 못하면 카탈로그 전체가 역직렬화 실패한다(실제로 발생).
+fn de_u64_or_masked<'de, D>(d: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::{self, Deserialize};
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum NumOrMasked {
+        Num(u64),
+        Masked(String),
+        Float(f64),
+    }
+    match NumOrMasked::deserialize(d)? {
+        NumOrMasked::Num(n) => Ok(n),
+        NumOrMasked::Masked(_) => Ok(0), // 마스킹됨 = 값 미상
+        NumOrMasked::Float(f) => Ok(f as u64),
+    }
 }
 
 #[cfg(test)]
