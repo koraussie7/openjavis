@@ -1,11 +1,16 @@
 use axum::{
     Extension, Json,
+    http::{header, StatusCode},
+    middleware,
     routing::{get, post},
     Router,
+    extract::State,
 };
+use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use sqlx::SqlitePool;
 use chrono::Utc;
 use uuid::Uuid;
+use serde::{Deserialize, Serialize};
 
 /// Request/Response types for relay API
 
@@ -142,15 +147,29 @@ async fn push_notification_send() -> String {
 
 /// Token generate (LiveKit token)
 /// Current: Generate JWT with LiveKit capabilities
-async fn token_generate(Extension(pool): Extension<SqlitePool>, Json(payload): Json<TokenRequest>) -> String {
+async fn token_generate(
+    Extension(pool): Extension<SqlitePool>,
+    Json(payload): Json<TokenRequest>,
+) -> String {
     // In production, use livekit-rs or jsonwebtoken to generate LiveKit access token
     // For now, return a placeholder
     format!("livekit_token_for_{}", payload.user_name)
 }
 
+/// User model for JWT auth
+#[derive(Debug, Serialize, Deserialize)]
+struct User {
+    user_id: String,
+    username: String,
+    role: String,
+}
+
 /// Message send
 /// Current: POST /messages - route message to phone
-async fn message_send(Extension(pool): Extension<SqlitePool>, Json(payload): Json<MessageRequest>) -> String {
+async fn message_send(
+    Extension(pool): Extension<SqlitePool>,
+    Json(payload): Json<MessageRequest>,
+) -> String {
     let message_id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
 

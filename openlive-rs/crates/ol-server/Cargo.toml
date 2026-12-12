@@ -9,6 +9,7 @@ ol-core = { path = "../ol-core" }
 ol-live = { path = "../ol-live" }
 ol-acp = { path = "../ol-acp" }
 ol-remote = { path = "../ol-remote" }
+ol-voice = { path = "../ol-voice" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

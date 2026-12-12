@@ -108,6 +108,73 @@ async fn voice_engines(State(s): State<Arc<AppState>>) -> Json<Value> {
     Json(s.voice_engines.clone())
 }
 
+// ── TTS/STT fallback 사다리 (issues/opencrabs-moltis-integration.md §2-1) ──────
+// 규칙은 순수 함수(ol-voice)에 있고, 여기서는 골든 카탈로그를 읽어 필터만 적용한다.
+#[derive(serde::Deserialize)]
+struct VoiceChainBody {
+    /// `tts` | `stt`
+    kind: Option<String>,
+    /// 지금 쓰려는 엔진 (없으면 기본 사다리의 첫 항목)
+    primary: Option<String>,
+    /// 사용자 지정 순서. 비면 기본 우선순위.
+    preferred: Option<Vec<String>>,
+    /// 카탈로그에 없는 엔진을 거부할지 (기본 false = 허용: zipvoice 등 하위호환)
+    strict: Option<bool>,
+}
+
+async fn voice_chain(State(s): State<Arc<AppState>>, body: Option<Json<VoiceChainBody>>) -> Json<Value> {
+    use ol_voice::{Catalog, CatalogExt, EngineKind};
+    let body = body.map(|Json(b)| b).unwrap_or(VoiceChainBody {
+        kind: None,
+        primary: None,
+        preferred: None,
+        strict: None,
+    });
+    let catalog: Catalog = match serde_json::from_value(s.voice_engines.clone()) {
+        Ok(c) => c,
+        Err(e) => {
+            return Json(json!({"ok": false, "error": format!("카탈로그 해석 실패: {e}")}));
+        }
+    };
+    let kind = match body.kind.as_deref() {
+        Some("stt") | Some("asr") => EngineKind::Asr,
+        _ => EngineKind::Tts,
+    };
+    let is_usable = ol_voice::usable_in(&catalog, kind, body.strict.unwrap_or(false));
+    let preferred = body.preferred.as_deref();
+    let primary = body.primary.clone().unwrap_or_else(|| {
+        match kind {
+            EngineKind::Asr => ol_voice::DEFAULT_STT_CHAIN[0].to_string(),
+            _ => ol_voice::DEFAULT_TTS_CHAIN[0].to_string(),
+        }
+    });
+    let chain = match kind {
+        EngineKind::Asr => ol_voice::resolve_stt_chain(&primary, preferred, is_usable),
+        _ => ol_voice::resolve_tts_chain(&primary, preferred, is_usable),
+    };
+    // 각 항목이 카탈로그에 있는지, 설치/실행 가능한지 함께 알려준다(UI 가 회색 처리용으로 쓴다).
+    let items: Vec<Value> = chain
+        .iter()
+        .map(|id| {
+            let found = catalog.find(id);
+            json!({
+                "id": id,
+                "inCatalog": found.is_some(),
+                "ready": catalog.is_ready(id),
+                "family": found.map(|(f, _)| f.family.clone()),
+            })
+        })
+        .collect();
+    Json(json!({
+        "ok": true,
+        "kind": match kind { EngineKind::Asr => "asr", _ => "tts" },
+        "primary": primary,
+        "chain": chain,
+        "items": items,
+        "empty": chain.is_empty(),
+    }))
+}
+
 // ── 원격 지원(Slipstream) ───────────────────────────────
 // MIT: slipstream 을 **프로세스로 실행**할 뿐 링크하지 않는다.
 async fn remote_state(State(s): State<Arc<AppState>>) -> Json<ol_remote::RemoteState> {
@@ -225,12 +292,19 @@ async fn acp_probe(Json(body): Json<AcpProbeBody>) -> Response {
     });
     let t0 = std::time::Instant::now();
     match AcpClient::spawn(&cmd).await {
-        Ok(mut c) => match c.handshake(&cwd).await {
-            Ok(session_id) => Json(json!({
-                "ok": true, "engine": body.engine, "name": name,
-                "sessionId": session_id, "ms": t0.elapsed().as_millis() as u64,
-            }))
-            .into_response(),
+        Ok(mut c) => match c.handshake_full(&cwd).await {
+            Ok(h) => {
+                // §3-1: initialize 응답을 버리지 않고 UI 가 바로 쓸 수 있는 형태로 노출한다.
+                let badge = h.caps.badge();
+                let caps = serde_json::to_value(&h.caps).unwrap_or(serde_json::Value::Null);
+                Json(json!({
+                    "ok": true, "engine": body.engine, "name": name,
+                    "sessionId": h.session_id, "ms": t0.elapsed().as_millis() as u64,
+                    "badge": badge, "capabilities": caps,
+                    "agentInfo": caps.get("agentInfo").cloned().unwrap_or(serde_json::Value::Null),
+                }))
+                .into_response()
+            }
             Err(e) => Json(json!({
                 "ok": false, "engine": body.engine, "name": name,
                 "error": format!("handshake 실패: {e}"),
@@ -398,6 +472,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/agents", get(agents))
         .route("/api/flow/config", get(flow_config))
         .route("/api/voice/engines", get(voice_engines))
+        .route("/api/voice/chain", post(voice_chain))
         .route("/live", get(live_ws))
         .route("/api/remote/state", get(remote_state))
         .route("/api/remote/info", get(remote_info))
@@ -410,6 +485,7 @@ pub fn app(state: AppState) -> Router {
         .route("/agents", get(agents))
         .route("/flow/config", get(flow_config))
         .route("/voice/engines", get(voice_engines))
+        .route("/voice/chain", post(voice_chain))
         // ── 공개 경유(openjavis.privseai.com/rust/*) 전용 프리픽스 ──────────────
         // Cloudflare Tunnel 은 호스트 단위로만 업스트림을 고른다. 그래서 TS 앱(:3000)과
         // 같은 호스트를 공유하려면 경로 접두사가 필요하다. `/rust` 접두사만 이 서버가
@@ -421,6 +497,8 @@ pub fn app(state: AppState) -> Router {
         .route("/rust/api/agents", get(agents))
         .route("/rust/api/flow/config", get(flow_config))
         .route("/rust/api/voice/engines", get(voice_engines))
+        .route("/rust/api/voice/chain", post(voice_chain))
+        .route("/rust/api/voice/chain", axum::routing::get(voice_chain))
         .route("/rust/api/remote/state", get(remote_state))
         .route("/rust/api/remote/info", get(remote_info))
         // ── 원격 제어 명령 (TS 앱의 /api/remote/* 프록시가 호출한다) ─────────────

@@ -17,6 +17,8 @@ members = [
   "crates/ol-live",
   "crates/ol-acp",
   "crates/ol-remote",
+  "crates/ol-memory",
+  "crates/ol-voice",
   "crates/ol-server",
   "native/ol-input",
 ]

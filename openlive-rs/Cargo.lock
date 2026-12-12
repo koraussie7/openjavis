@@ -967,6 +967,7 @@ name = "ol-acp"
 version = "0.1.0"
 dependencies = [
  "ol-live",
+ "ol-memory",
  "serde",
  "serde_json",
  "tokio",
@@ -1009,6 +1010,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ol-memory"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ol-remote"
 version = "0.1.0"
 dependencies = [
@@ -1026,11 +1035,20 @@ dependencies = [
  "ol-core",
  "ol-live",
  "ol-remote",
+ "ol-voice",
  "serde",
  "serde_json",
  "tokio",
  "tower",
  "tower-http",
+]
+
+[[package]]
+name = "ol-voice"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,0 +1,11 @@
+[package]
+name = "ol-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TTS/STT fallback chain (OpenCrabs 이식) — 순수 함수 + 골든 카탈로그 해석"
+
+# 네트워크·프로세스·파일 접근 없음. 호출측(TS 앱 / ol-server)이 실제 합성을 수행한다.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

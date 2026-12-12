@@ -1,0 +1,11 @@
+[package]
+name = "ol-memory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Biomimetic session memory (episodic/semantic/procedural) — Rust port of subconscious-skill"
+
+# 순수 로직만 둔다(파일 I/O 없음). 호출측(ol-acp/ol-live)이 시점과 저장을 맡는다.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

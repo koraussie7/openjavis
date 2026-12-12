@@ -11,11 +11,11 @@
 
 | 무엇을 | 어디서 | 효과 | 비용 | 안전성 |
 |---|---|---|---|---|
-| TTS/STT fallback chain | OpenCrabs `channels/voice/service.rs` | 음성이 한 엔진 실패로 죽지 않음 | 낮음 | ✅ 순수 함수 |
+| TTS/STT fallback chain | OpenCrabs `channels/voice/service.rs` | 음성이 한 엔진 실패로 죽지 않음 | 낮음 | ✅ **완료** (`ol-voice`, 20 테스트) |
 | scope / method 권한 매핑 | OpenCrabs `remote/scopes.rs` | *누가 무엇을 할 수 있는가* 계층 신설 | 낮음 | ✅ 상수·함수 |
 | 페어링 코드·토큰 | OpenCrabs `remote/pairing.rs` | 일회성·최소권한 기기 접속 | 낮음 | ✅ 독립 |
 | 기기 간 연동 | OpenCrabs `remote/instance_client.rs` | **다른 기기 세션 원격 제어** (현재 전무) | 중간 | ✅ 신규 크레이트 |
-| ACP `agentCapabilities` 파싱 | moltis `initialize` 응답 | 엔진 능력을 정확히 표시 | 낮음 | ✅ 현재 전부 버림 |
+| ACP `agentCapabilities` 파싱 | moltis `initialize` 응답 | 엔진 능력을 정확히 표시 | 낮음 | ✅ **완료** (구현 전: 전부 버림) |
 | 외부 전화 발신 | moltis `voice-call` (CLI) | **PSTN 실통화** | 낮음(코드) / 계정 필요 | ⚠️ 과금·법규 |
 
 **하지 말 것 (중요)**
@@ -55,7 +55,7 @@
 
 ## 2. OpenCrabs → OpenJavis: 이식 항목별 효과
 
-### 2-1. TTS/STT fallback chain ⭐ **1순위**
+### 2-1. TTS/STT fallback chain ⭐ **1순위** — ✅ **구현 완료** (2026-12-11, `crates/ol-voice`)
 
 **출처** `src/channels/voice/service.rs` — `resolve_tts_fallback_chain()`, `resolve_stt_fallback_chain()`
 (+ 테스트: `tts_fallback_chain_test.rs`, `stt_fallback_chain_test.rs`)
@@ -72,13 +72,73 @@ Edge TTS 는 **Microsoft Edge 읽기 기능의 비공식 엔드포인트**다. �
 
 ```
 edge-tts (RTF 0.17, 네트워크)  ← 1순위
-  └─ 실패 → libra maya (RTF 4.9, 로컬, Maya 음색)
-       └─ 실패 → piper-ko (로컬)
+  └─ 실패 → supertonic-3 (로컬, 한국어 지원)
 ```
 
-**이식 형태** — `services/agent/src/voice/chain.ts` (순수 함수, 의존성 0)
-```ts
-export function resolveTtsChain(primary: string, preferred: string[], available: string[]): string[]
+> **⚠️ 초안 정정 2건 (2026-12-11, `golden/voice_engines.json` 실측)**
+> 1. **`kokoro` 는 한국어를 지원하지 않는다.** 이름이 `kokoro-multi-v1_0-int8`(multilingual)이지만
+>    골든 카탈로그의 `languages` 는 `[en, es, fr, hi, it, pt, zh]` 다.
+>    (TS `KOKORO_V1_VOICES` 에는 `af_kore` 화자가 있으나 골든 데이터 기준으로는 제외.)
+> 2. **`piper-ko` 는 존재하지 않는다.** piper 35개 변형은 en/es/fr/de/it/pt/hi/zh/uk/ru 뿐이다.
+>    초안의 `libra maya` 역시 골든 카탈로그·`native-models.ts` 어디에도 없다.
+>
+> 따라서 한국어 사다리는 **`edge-tts-ko → supertonic-3`** (2단)이다.
+> 카탈로그 전체에서 한국어 TTS 는 `supertonic-3` **하나뿐**이라는 사실을 테스트로 고정했다
+> (`golden_catalog_has_only_one_korean_tts_and_it_is_supertonic`).
+
+**이식 형태 (실제 구현)**
+
+| 위치 | 내용 |
+|---|---|
+| `crates/ol-voice/src/chain.rs` | `resolve_chain` / `resolve_tts_chain` / `resolve_stt_chain` / `run_chain` + 규칙 상수 |
+| `crates/ol-voice/src/catalog.rs` | `golden/voice_engines.json` 해석(`CatalogExt::find`, `is_ready`) |
+| `ol-server` `POST·GET /rust/api/voice/chain` | `{kind, primary, preferred, strict}` → `{chain, items[], empty}` |
+| `~/openjavis/services/agent/src/voice/chain.ts` | **이미 존재**(TS, 동일 규칙). 아직 `routes.ts` 에 연결 안 됨 |
+
+```rust
+pub fn resolve_chain(primary: &str, preferred: Option<&[String]>, default: &[&str], is_usable: impl Fn(&str)->bool) -> Vec<String>;
+pub fn run_chain<T, E: Display>(chain: &[String], attempt: impl FnMut(&str)->Result<T,E>, on_failure: impl FnMut(&ChainFailure))
+    -> Result<(T /*value*/, String /*engine*/, Vec<ChainFailure>), ChainExhausted>;
+```
+
+**실측 응답** (`{}` 요청, lax 모드)
+```json
+{"ok":true,"kind":"tts","primary":"edge-tts-ko","chain":["edge-tts-ko","supertonic-3"],"empty":false,
+ "items":[{"id":"edge-tts-ko","inCatalog":false,"ready":false},
+          {"id":"supertonic-3","inCatalog":true,"ready":false}]}
+```
+- `strict:true` → `["supertonic-3"]` (카탈로그 밖 `edge-tts-ko` 자동 제외)
+- TTS 체인에 ASR(`nemotron-en-160ms-int8`)을 섞으면 자동 제거
+- `kind:"stt"` → 스트리밍(nemotron 160ms) → 배치(parakeet → canary → moonshine)
+
+**1b — TS 연결 ✅ 완료** (2026-12-11, `~/openjavis/services/agent`)
+
+작업 중 발견한 것: **`chain.ts` 가 컴파일되지 않고 있었다.**
+`DEFAULT_TTS_CHAIN` 에 `"kokoro"` 가 있었는데 `EngineId` 유니온(`zipvoice|qwen3tts|qwen3tts-hd|moss-nano`)
+밖이다. `tsc --noEmit` 이 실패하고 있었고, 테스트가 없어 아무도 몰랐다.
+
+| 파일 | 변경 |
+|---|---|
+| `src/voice/chain.ts` | `"kokoro"` → `"qwen3tts-hd"`, `"moss-nano"` 로 교체. `resolveTtsChain` 반환형을 `EngineId[]` → `string[]` 로 확장(라우트의 `edge-tts-*`/`piper-*` 수용) |
+| `src/voice/chain.test.ts` **(신규)** | 16 테스트 — 규칙 1/2/3, 중복 제거, 기본 체인이 `EngineId` 안인지, kokoro 재발 방지, `runTtsChain` 첫 성공/전부 실패/동기 throw |
+| `src/voice/routes.ts` | `/tts` 가 `fallback:true` 일 때만 `nativeTtsWithFallback` 호출. **기본값은 기존 단일 경로 그대로**(무회귀) |
+| `package.json` | `test:chain` 스크립트, `vitest` devDependency |
+
+**fallback은 opt-in 인 이유**
+`/voice/tts` 의 클라이언트는 현재 `engine` 을 하나만 보낸다. 아무 조건 없이 사다리를 돌리면
+(1) 잘못된 요청이 엔진 수만큼 반복되고 (2) 지연이 4배가 될 수 있다. 그래서
+`{"engine":"zipvoice","fallback":true}` 처럼 **명시적으로 요청했을 때만** 넘어간다.
+
+**판정 규칙**
+- 200 → 성공, 스트리밍 응답을 그대로 클라이언트로 전달(버퍼링 없음)
+- 502/500/409(미설치) → 다음 후보
+- 400 계열(409 제외) → **즉시 반환**. 같은 요청을 다른 엔진에 보내도 똑같이 실패한다
+- 전부 실패 → 502 + `all TTS engines failed — eng1: …; eng2: …` (시도한 엔진 전부 나열)
+
+**검증**
+```
+tsc --noEmit : 변경 전 3 에러 → 변경 후 1 에러(기존 jev.ts:160, 이 작업과 무관)
+vitest run src/voice/chain.test.ts : 16 passed
 ```
 
 **효과**
@@ -220,10 +280,18 @@ moltis 가 실제로 주는 값 (**실호출**):
 | `sessionCapabilities` | `{}` | 세션관리 미구현 신호 (`tools/list` -32601 과 일치) |
 | `protocolVersion` | 1 | **검증 추가** — 2가 오면 조용히 깨지는 것 방지 |
 
-**구현** — `InitializeResult` 구조체 3개 추가 + `handshake()` 반환형 변경
+**구현 형태 (실제)**
 ```rust
-pub async fn handshake(&mut self, cwd: &str) -> io::Result<(String, InitializeResult)>
+// 기존 시그니처는 유지 — 호출측 무회귀.
+pub async fn handshake(&mut self, cwd: &str) -> io::Result<String>;
+
+// 새 경로: 세션 id + 능력.
+pub async fn handshake_full(&mut self, cwd: &str) -> io::Result<Handshake>;
+pub struct Handshake { pub session_id: String, pub caps: InitializeResult }
 ```
+> 반환형을 `(String, InitializeResult)` 튜플로 바꾸지 않고 **별도 메서드**로 분리했다.
+> `handshake()` 시그니처를 바꾸면 `ol-server` 등 호출측이 조용히 깨질 수 있고,
+> 튜플 반환은 읽는 쪽에서 `.0`/`.1` 이 되어 의미가 흐려진다.
 
 **효과**
 - UI: `Moltis v20261023.01 · ACP/1 · audio ✗`
@@ -269,8 +337,9 @@ OpenJavis 음성 명령
 
 | # | 작업 | 출처 | 산출물 | 비용 | 선행 |
 |---|---|---|---|---|---|
-| **1** | TTS/STT fallback chain | OpenCrabs `voice/service.rs` | `voice/chain.ts` + `routes.ts` 연결 | 낮음 | — |
-| **2** | ACP `agentCapabilities` 파싱 | moltis `initialize` | `ol-acp` 구조체 + UI 표시 | 낮음 | — |
+| **1** | TTS/STT fallback chain ✅ (Rust) | OpenCrabs `voice/service.rs` | `crates/ol-voice` + `/rust/api/voice/chain` | 낮음 | — |
+| **1b** | TS `routes.ts` 사다리 연결 ✅ | — | `fallback:true` opt-in + `chain.test.ts` 16건 | 낮음 | 1 |
+| **2** | ACP `agentCapabilities` 파싱 ✅ | moltis `initialize` | `ol-acp` 구조체 + UI 표시 | 낮음 | — |
 | **3** | `ol-peer/scope.rs` | OpenCrabs `scopes.rs` | 메서드→권한 매핑 | 낮음 | — |
 | **4** | `ol-peer/pairing.rs` | OpenCrabs `pairing.rs` | `olpair_` 코드·토큰 | 낮음 | 3 |
 | **5** | `ol-peer/store.rs` | OpenCrabs `instance_store.rs` | `instances.json` | 낮음 | 4 |
@@ -286,14 +355,21 @@ OpenJavis 음성 명령
 ## 5. 검증 방법 (각 단계)
 
 ```bash
-# 1. fallback chain
-#    Edge TTS 서버를 내리고 → libra maya 로 자동 전환되는지
+# 1. fallback chain  (✅ Rust 구현됨 — 규칙 확인)
+curl -s -X POST localhost:8899/rust/api/voice/chain -d '{}'
+#    → chain: ["edge-tts-ko","supertonic-3"]   (lax: 카탈로그 밖 엔진 허용)
+curl -s -X POST localhost:8899/rust/api/voice/chain -d '{"strict":true}'
+#    → chain: ["supertonic-3"]                  (strict: 카탈로그 기준)
+#    실제 전환(오디오가 나오는지)은 아직 TS 쪽 미연결 — 1b 작업 후:
 curl -X POST localhost:8790/voice/tts -d '{"engine":"edge-tts-ko","text":"테스트"}'
-#    edge-tts 서버 stop 후 같은 요청이 libra 결과를 내야 한다
+#    edge-tts 서버 stop 후 같은 요청이 supertonic 결과를 내야 한다
 
-# 2. agentCapabilities
+# 2. agentCapabilities  (✅ 구현됨)
 curl -X POST localhost:8899/rust/api/acp/probe -d '{"engine":"moltis"}'
-#    응답에 agentInfo.version, promptCapabilities.audio 가 실려야 한다
+#    응답 예시:
+#    {"ok":true,"sessionId":"...","badge":"Moltis v20261023.01 · ACP/1 · audio ✗",
+#     "capabilities":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"audio":false}}, ...},
+#     "agentInfo":{"name":"moltis","title":"Moltis","version":"20261023.01"}}
 
 # 3~8. peer
 curl -X POST localhost:8899/rust/api/peer/pair -d '{}'        # 코드 발급
@@ -320,7 +396,7 @@ curl -H 'authorization: Bearer olpair_...' localhost:8899/rust/api/peer/sessions
 
 | 항목 | 지금 | 통합 후 |
 |---|---|
-| 음성 엔진 실패 시 | **음성 전면 중단** | 3중 사다리로 계속 |
+| 음성 엔진 실패 시 | **음성 전면 중단** | 2단 사다리로 계속 (한국어: edge → supertonic) |
 | 기기 간 대화 이어가기 | 불가 | 가능 (`ol-peer`) |
 | 권한 | 토큰 하나 = 전부 허용 | read/send/manage 3단계 |
 | 기기 접속 | 고정 시크릿 | `olpair_` + TTL + 락아웃 |
@@ -332,8 +408,68 @@ curl -H 'authorization: Bearer olpair_...' localhost:8899/rust/api/peer/sessions
 
 ## 8. 미해결 / 확인 필요
 
+- [ ] **`kokoro-multi-v1_0-int8` 에 한국어를 실제로 넣을지** — TS `KOKORO_V1_VOICES` 에는 `af_kore` 가
+      있으나 골든 카탈로그 `languages` 에는 `ko` 가 없다. 둘 중 무엇이 맞는지 확정 필요
+      (확정 전까지 사다리에서 제외 — 한국어 로컬 엔진이 1개뿐이라 단일 실패점이 남는다)
+- [ ] **한국어 로컬 TTS 를 늘릴지** — 현재 골든 카탈로그 기준 `supertonic-3` 하나뿐.
+      실질적 2단 사다리를 위해 qwen3tts/zipvoice 등 클로닝 엔진을 카탈로그에 노출할지 검토
 - [ ] Twilio/Telnyx/Plivo 중 무엇으로 전화를 붙일지, 한국 번호 발급 가능 여부
 - [ ] OpenCrabs A2A 메서드 ↔ `ol-live` `ClientMsg` 어댑터 매핑표 (별도 문서)
 - [ ] 로컬 STT(whisper.cpp) 를 OpenCrabs 에서 가져올지, 현재 sherpa/canary 로 충분한지
 - [ ] `voice/routes.ts` 인증 강화 — peer 경유 시 `ol:manage` 강제 필요
 - [ ] 메모리(OpenCrabs 0.917) 를 `session/facts` 로 노출할지 여부
+
+---
+
+## 9. 완료 기록 (검증 증거)
+
+각 항목이 "끝났다"는 주장과 **그 증거**를 한 곳에 모은다. 본문의 ✅ 는 서사, 이 표는 감사(audit)용이다.
+
+| # | 항목 | 구현 위치 | 테스트 | 실측 증거 | 상태 |
+|---|---|---|---|---|---|
+| 1 | ACP `agentCapabilities` 파싱 | `crates/ol-acp/src/lib.rs` (`InitializeResult`, `handshake_full`) | `ol-acp` 5건 | `POST /rust/api/acp/probe` → `badge: "Moltis v20261023.01 · ACP/1 · audio ✗"` | ✅ |
+| 2a | TTS/STT fallback (Rust) | `crates/ol-voice/{chain,catalog}.rs` | `ol-voice` 20건 | `POST /rust/api/voice/chain` → `["edge-tts-ko","supertonic-3"]` | ✅ |
+| 2b | fallback TS 연결 | `services/agent/src/voice/{chain.ts,chain.test.ts,routes.ts}` | 19건 (vitest) | `tsc --noEmit` 3→1에러(기존 `jev.ts`) | ✅ |
+| 3 | `ol-peer/scope.rs` | — | — | — | ⬜ 미착수 |
+
+### 9-1. 번복·정정 기록 (같은 실수 방지용)
+
+| 초안 주장 | 실측 | 결론 |
+|---|---|---|
+| `kokoro` 가 한국어 지원 | `golden/voice_engines.json` 의 `languages` = `[en,es,fr,hi,it,pt,zh]` | 한국어 사다리에서 제외. 테스트로 고정 |
+| `piper-ko` 존재 | piper 35변형 = en/es/fr/de/it/pt/hi/zh/uk/ru | 존재하지 않음 |
+| `libra maya` 엔진 | 골든 카탈로그·`native-models.ts` 어디에도 없음 | 근거 없는 이름 |
+| TS `chain.ts` 는 정상 | `DEFAULT_TTS_CHAIN` 에 `"kokoro"`(EngineId 밖) → `tsc` 실패 | 수정 + 회귀 테스트 |
+
+> **교훈:** 엔진 이름·언어 지원은 반드시 `golden/voice_engines.json` 또는
+> `services/agent/src/voice/native-models.ts` 같은 **기계 판독 가능한 출처**로 확인한다.
+> 문서에 적힌 이름을 코드에 옮기기 전에 `python3 -c "..."` 한 줄로 실측할 것.
+
+### 9-2. 두 체인의 의도된 차이
+
+| 경로 | 사용처 | 기본 체인 |
+|---|---|---|
+| agent-native (TS) | `/voice/tts` | `zipvoice → qwen3tts → qwen3tts-hd → moss-nano` |
+| catalog (Rust) | `/rust/api/voice/chain` | `edge-tts-ko → supertonic-3` |
+
+규칙(1·2·3)은 **동일**하고 기본 목록만 다르다. 양쪽 소스에 상호 참조 주석을 넣었고,
+`chain.test.ts` 의 "드리프트 감지" 3건이 한쪽만 바뀌면 실패한다.
+
+### 9-3. 검증 명령 (그대로 복사)
+
+```bash
+# Rust
+cd ~/openjavis_rust/openlive-rs
+cargo check --workspace
+cargo test -p ol-acp -p ol-voice -p ol-memory
+
+# TS
+cd ~/openjavis/services/agent
+pnpm run test:chain          # 19 passed
+./node_modules/.bin/tsc --noEmit -p tsconfig.json   # 1 error (기존 jev.ts)
+
+# 실서버
+PORT=18899 ./target/debug/ol-server &
+curl -s -X POST localhost:18899/rust/api/acp/probe   -d '{"engine":"moltis"}'
+curl -s -X POST localhost:18899/rust/api/voice/chain -d '{"strict":true}'
+```

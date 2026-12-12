@@ -11,6 +11,8 @@
 | `crates/ol-live` | `/live` WebSocket 프로토콜 (Node `live/session.ts` 계약 이식) | MIT | 루트 workspace |
 | `crates/ol-acp` | ACP(JSON-RPC 2.0) 클라이언트 — moltis/codex/claude | MIT | 루트 workspace |
 | `crates/ol-remote` | Slipstream 원격지원 (프로세스 관리만, 링크 안 함) | MIT | 루트 workspace |
+| `crates/ol-memory` | 생체모방 세션 기억 (subconscious-skill 이식, `ol-acp`에 선택 배선) — [설계 메모](./issues/ol-memory-subconscious-port.md) | MIT | 루트 workspace |
+| `crates/ol-voice` | TTS/STT fallback 사다리 (OpenCrabs 이식, `/rust/api/voice/chain`) — [플랜](./issues/opencrabs-moltis-integration.md) | MIT | 루트 workspace |
 | `crates/ol-server` | axum 서버 (`:8899`, `/live` WS) | MIT | 루트 workspace |
 | `native/ol-input` | 키보드/OCR/클립보드/캡처 (napi cdylib) | Apache-2.0 | `cd native/ol-input && npm run build` |
 | `native/openlive-cu` | 컴퓨터 제어 헬퍼 (화면/클릭/입력) | Apache-2.0 | `cd native/openlive-cu && cargo build --workspace` |

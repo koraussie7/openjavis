@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 ol-live = { path = "../ol-live" }
+ol-memory = { path = "../ol-memory" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
