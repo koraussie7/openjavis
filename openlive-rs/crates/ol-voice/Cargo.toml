@@ -5,11 +5,20 @@ edition.workspace = true
 license.workspace = true
 description = "TTS/STT fallback chain (OpenCrabs 이식) — 순수 함수 + 골든 카탈로그 해석"
 
-# 네트워크·프로세스·파일 접근 없음. 호출측(TS 앱 / ol-server)이 실제 합성을 수행한다.
+# 기본 빌드: 순수 카탈로그/체인 로직(네트워크·네이티브 없음).
+# `sherpa` feature: sherpa-rs 프리빌트 바이너리로 실제 STT(Whisper)/TTS(VITS)/VAD(Silero) 수행.
+#   - 이 feature 없이도 카탈로그·체인·게이트 로직은 동작한다(501/스텁 유지).
+#   - 모델 파일(예: *.onnx)은 런타임에 경로로 주입한다(바이너리 임베드 없음).
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
 ol-core.workspace = true
+hound = { version = "3.5", optional = true }
+sherpa-rs = { version = "0.6.8", optional = true, features = ["tts", "download-binaries"] }
+
+[features]
+default = []
+sherpa = ["dep:sherpa-rs", "dep:hound"]
 
 [dev-dependencies]
 tokio.workspace = true
