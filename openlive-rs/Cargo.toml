@@ -52,6 +52,9 @@ axum = { version = "0.7", features = ["ws"] }
 tower-http = { version = "0.5", features = ["cors", "trace"] }
 tower = { version = "0.5", features = ["util"] }
 futures-util = "0.3"
+# ONNX Runtime — 한국어 piper-plus 모델용(5입력). sherpa 가 이미 1.17.1 을 링크하므로
+# load-dynamic 으로 **같은 dylib 을 공유**한다(이중 런타임 금지).
+ort = { version = "2.0.0-rc.10", default-features = false, features = ["std", "load-dynamic", "api-17"] }
 ol-core = { path = "crates/ol-core" }
 
 # openlive-cu 의 크레이트 의존성은 native/openlive-cu/Cargo.toml (자체 workspace) 에 있다.

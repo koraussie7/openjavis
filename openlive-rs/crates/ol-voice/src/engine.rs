@@ -66,6 +66,10 @@ pub struct VoiceEngine {
     sherpa_stt: Option<Mutex<sherpa_backend::SherpaStt>>,
     /// 초기화 실패 사유(있으면 501 detail 에 실어 보낸다).
     init_error: Option<String>,
+    /// 한국어 piper-plus 세션(ort). sherpa 로는 로드할 수 없는 5입력 모델용.
+    #[cfg(feature = "ort-tts")]
+    /// 전역 캐시된 세션 — ORT Environment 는 프로세스당 하나만 허용된다.
+    piper_ko: Option<std::sync::Arc<Mutex<crate::ort_tts::OrtTts>>>,
 }
 
 impl VoiceEngine {
@@ -79,6 +83,8 @@ impl VoiceEngine {
             #[cfg(feature = "sherpa")]
             sherpa_stt: None,
             init_error: None,
+            #[cfg(feature = "ort-tts")]
+            piper_ko: None,
         };
         engine.init_sherpa();
         Ok(engine)
@@ -93,8 +99,12 @@ impl VoiceEngine {
             #[cfg(feature = "sherpa")]
             sherpa_stt: None,
             init_error: None,
+            #[cfg(feature = "ort-tts")]
+            piper_ko: None,
         };
         engine.init_sherpa();
+        #[cfg(feature = "ort-tts")]
+        engine.init_piper_ko();
         engine
     }
 
@@ -129,6 +139,19 @@ impl VoiceEngine {
         }
     }
 
+    /// 한국어 piper-plus(ort) 초기화. `PIPER_KO_MODEL` 이 있을 때만.
+    #[cfg(feature = "ort-tts")]
+    fn init_piper_ko(&mut self) {
+        match crate::ort_tts::OrtTts::from_env() {
+            Ok(Some(t)) => self.piper_ko = Some(t),
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("[ol-voice] piper-ko 초기화 실패: {e}");
+                self.init_error.get_or_insert(e);
+            }
+        }
+    }
+
     #[cfg(not(feature = "sherpa"))]
     fn init_sherpa(&mut self) {}
 
@@ -139,15 +162,18 @@ impl VoiceEngine {
         // 카탈로그(`golden/voice_engines.json`)의 `installed` 는 **캡처 시점의 UI 상태**다.
         // 운영자는 모델을 나중에 넣고 `OPENLIVE_TTS_MODEL` 을 지정할 수 있으므로,
         // 카탈로그 플래그로 걸러버리면 "모델은 있는데 501" 이 된다(실측으로 확인).
+        // 런타임 백엔드가 하나라도 로드됐으면 카탈로그를 무시하고 통과시킨다.
+        // (한국어 piper-plus 는 카탈로그에 없는 엔진 이름으로도 호출된다)
         let runtime_tts = {
             #[cfg(feature = "sherpa")]
-            {
-                self.sherpa_tts.is_some()
-            }
+            let sherpa = self.sherpa_tts.is_some();
             #[cfg(not(feature = "sherpa"))]
-            {
-                false
-            }
+            let sherpa = false;
+            #[cfg(feature = "ort-tts")]
+            let ko = self.piper_ko.is_some();
+            #[cfg(not(feature = "ort-tts"))]
+            let ko = false;
+            sherpa || ko
         };
         resolve_tts_chain(primary, preferred, |id| {
             if runtime_tts {
@@ -199,10 +225,16 @@ impl VoiceEngine {
         let text = text.to_string();
         Box::pin(async move {
             #[cfg(feature = "sherpa")]
-            let runtime_ready = self.sherpa_tts.is_some();
+            let sherpa_ready = self.sherpa_tts.is_some();
             #[cfg(not(feature = "sherpa"))]
-            let runtime_ready = false;
-            let available = runtime_ready
+            let sherpa_ready = false;
+            // 한국어 piper-plus(ort)도 TTS 백엔드다. sherpa 는 이 모델을 못 쓴다.
+            #[cfg(feature = "ort-tts")]
+            let ko_ready = self.piper_ko.is_some();
+            #[cfg(not(feature = "ort-tts"))]
+            let ko_ready = false;
+            let available = sherpa_ready
+                || ko_ready
                 || self.catalog.iter().any(|f| {
                     f.variants.iter().any(|v| v.id == engine && v.runnable && v.installed)
                 });
@@ -211,6 +243,16 @@ impl VoiceEngine {
                     Some(e) => e.clone(),
                     None => format!("no_engine: TTS 엔진 준비 안 됨: {engine}"),
                 });
+            }
+            // ★ 한국어 piper-plus(ort)를 먼저 — sherpa 의 VitsTts 는 3입력 표준 모델만
+            //   로드할 수 있어 piper-plus(5입력, sid/res)는 불가능하다. 한국어는 이 경로뿐.
+            #[cfg(feature = "ort-tts")]
+            if let Some(ko) = &self.piper_ko {
+                let mut ko = ko
+                    .lock()
+                    .map_err(|e| format!("engine_load_failed: piper-ko mutex poisoned: {e}"))?;
+                let out = ko.synthesize(&text, 0)?;
+                return Ok((out.samples, out.sample_rate));
             }
             #[cfg(feature = "sherpa")]
             if let Some(tts) = &self.sherpa_tts {
@@ -235,6 +277,8 @@ impl Default for VoiceEngine {
             #[cfg(feature = "sherpa")]
             sherpa_stt: None,
             init_error: None,
+            #[cfg(feature = "ort-tts")]
+            piper_ko: None,
         }
     }
 }

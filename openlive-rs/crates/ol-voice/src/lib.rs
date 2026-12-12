@@ -16,6 +16,8 @@ pub mod chain;
 pub mod capture;
 pub mod engine;
 pub mod resample;
+#[cfg(feature = "ort-tts")]
+pub mod ort_tts;
 pub mod vad;
 #[cfg(feature = "vad-silero")]
 pub mod vad_silero;

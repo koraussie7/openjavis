@@ -120,3 +120,51 @@ OPENLIVE_SCK_HELPER=/opt/openlive/bin/sck_capture ./ol-server
 | Windows (WASAPI) | 미구현 — `Unsupported` |
 
 자세한 내용: `crates/ol-voice/src/capture/README.md`
+
+## 한국어 TTS (piper-plus, ort) — WP4.5.x
+
+한국어 모델 `piper-plus.onnx` 는 **sherpa 로 로드할 수 없다**(5입력: input/input_lengths/
+scales/**sid**/**res**, 출력에 durations 추가). sherpa 의 VitsTts 는 3입력 표준만 넣고
+`sid` 를 feed 에 포함하지 않아 C++ 레벨 abort 가 난다. → `ort` 백엔드를 쓴다.
+
+```bash
+# 1) 모델 (이미 있으면 생략) — 설정 json 이 모델 옆에 있어야 한다
+#    ~/openjavis/melo_web/piper-plus.onnx
+#    ~/openjavis/melo_web/piper-plus.onnx.json
+
+# 2) 빌드
+cargo build -p ol-server --release --features ol-voice/ort-tts
+
+# 3) 실행 — ORT 는 sherpa 가 쓰는 dylib 을 공유한다
+PIPER_KO_MODEL=/opt/openlive/piper-plus.onnx \
+DYLD_LIBRARY_PATH=$PWD/target/release ./ol-server
+```
+
+| 변수 | 기본 | 설명 |
+|---|---|---|
+| `PIPER_KO_MODEL` | (없음) | 한국어 모델 경로. 없으면 비활성 |
+| `PIPER_KO_CONFIG` | `<model>.json` | 설정 파일 |
+| `ORT_DYLIB_PATH` | 자동 탐색 | `libonnxruntime` 경로. sherpa 산출물과 공유 |
+
+### 주의: ORT Environment 는 프로세스당 하나
+
+`ort` 는 `"only one environment is allowed per process"` 다. `VoiceEngine` 은 요청마다
+생성되므로 매번 세션을 만들면 **두 번째 요청부터 초기화가 실패**한다(실측).
+그래서 세션을 `OnceLock` 으로 전역 캐시한다 — 이 코드는 그렇게 되어 있다.
+
+### 실측 (2026-12-12)
+
+```
+POST /voice/tts {"text":"안녕하세요"}             -> 200, 22050Hz, 50432 bytes (0.57s)
+POST /voice/tts {"text":"안녕하세요 반갑습니다"}   -> 200, 22050Hz, 81152 bytes (0.92s)
+POST /voice/tts {"text":"오늘 날씨가 정말 좋네요"} -> 200, 22050Hz, 80128 bytes (0.91s)
+```
+
+텍스트 길이에 비례해 오디오가 길어진다 = 실제 합성.
+
+### 전처리 (espeak 불필요)
+
+`sid`=0, `res`=0벡터(34), `scales`=[noise,length,noise_w].
+한글은 **NFD 분해**로 자모(U+1100 대)로 만든 뒤 `phoneme_id_map` 으로 id 화한다.
+맵 키가 자모이기 때문이다. 예: `안녕하세요` → [1,15,23,47,6,29,63,22,23,13,28,15,35,2]
+(원본 `piper_ko_server.mjs` 와 동일 — 테스트로 고정)

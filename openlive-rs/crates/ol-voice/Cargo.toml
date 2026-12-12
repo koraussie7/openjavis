@@ -10,6 +10,7 @@ description = "TTS/STT fallback chain (OpenCrabs 이식) — 순수 함수 + 골
 #   - 이 feature 없이도 카탈로그·체인·게이트 로직은 동작한다(501/스텁 유지).
 #   - 모델 파일(예: *.onnx)은 런타임에 경로로 주입한다(바이너리 임베드 없음).
 [dependencies]
+ort = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 ol-core.workspace = true
@@ -19,6 +20,8 @@ sherpa-rs = { version = "0.6.8", optional = true, features = ["tts", "download-b
 [features]
 # Silero VAD — sherpa 에 내장된 silero_vad 를 쓴다(ort 추가 없음).
 vad-silero = ["sherpa"]
+# 한국어 TTS(piper-plus, 5입력 VITS) — sherpa 로더로는 불가
+ort-tts = ["dep:ort"]
 default = []
 sherpa = ["dep:sherpa-rs", "dep:hound"]
 
