@@ -484,6 +484,10 @@ async fn not_yet_ported(req: axum::extract::Request) -> impl IntoResponse {
     )
 }
 
+/// 최대 요청 본문 — 60초 f32 모노(3.84MB) + 여유.
+/// `/voice/stt` 가 이보다 크면 핸들러에서 413 을 낸다(Node 와 동일 문구).
+pub const STT_MAX_BODY_BYTES: usize = 60 * 16_000 * 4 + 64 * 1024;
+
 pub fn app(state: AppState) -> Router {
     let s = Arc::new(state);
     Router::new()
@@ -580,6 +584,10 @@ pub fn app(state: AppState) -> Router {
         .route("/rust/live", get(live_ws_public))
         .fallback(not_yet_ported)
         .layer(CorsLayer::permissive())
+        // ★ 본문 한도 상향 — axum 기본 2MB 로는 /voice/stt 의 60초 f32(3.84MB)가
+        //   핸들러에 도달하지 못하고 axum 기본 문구로 413 이 난다.
+        //   .layer 는 **앞에 정의된 route 에만** 적용되므로 체인 맨 끝에 둔다.
+        .layer(axum::extract::DefaultBodyLimit::max(STT_MAX_BODY_BYTES))
         .with_state(s)
 }
 
