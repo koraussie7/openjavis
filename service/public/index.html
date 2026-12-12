@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenJavis</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <strong>OpenJavis</strong>
+  <span id="who" class="muted"></span>
+  <button id="logout" class="ghost" hidden>로그아웃</button>
+</header>
+
+<main>
+  <!-- 로그인 -->
+  <section id="auth" class="card">
+    <h1>로그인</h1>
+    <p class="muted">계정이 없으면 같은 폼으로 가입됩니다.</p>
+    <form id="authForm">
+      <label>이메일 <input id="email" type="email" required autocomplete="username"></label>
+      <label>비밀번호 <input id="password" type="password" required minlength="8" autocomplete="current-password"></label>
+      <div class="row">
+        <button type="submit" id="loginBtn">로그인</button>
+        <button type="button" id="signupBtn" class="ghost">회원가입</button>
+      </div>
+      <p id="authMsg" class="msg"></p>
+    </form>
+  </section>
+
+  <!-- 대시보드 -->
+  <section id="dash" hidden>
+    <div class="card">
+      <h2>내 기기</h2>
+      <div class="row">
+        <button id="pairBtn">새 기기 등록 코드</button>
+      </div>
+      <p id="pairMsg" class="msg"></p>
+      <ul id="devices" class="list"></ul>
+    </div>
+
+    <div class="card">
+      <h2>제어 <span id="ctlDevice" class="muted"></span></h2>
+      <div class="row wrap">
+        <button data-cu="listApps">앱 목록</button>
+        <button data-cu="listWindows">창 목록</button>
+        <button data-cu="permissions">권한 상태</button>
+      </div>
+      <div class="row">
+        <input id="keyCombo" placeholder="키/단축키 예: cmd+space" value="cmd+space">
+        <button id="pressBtn">키 누르기</button>
+      </div>
+      <div class="row">
+        <input id="typeText" placeholder="입력할 텍스트">
+        <button id="typeBtn">입력</button>
+      </div>
+      <pre id="out" class="out"></pre>
+    </div>
+  </section>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
