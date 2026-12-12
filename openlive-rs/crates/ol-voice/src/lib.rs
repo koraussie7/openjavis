@@ -16,6 +16,8 @@ pub mod chain;
 pub mod capture;
 pub mod engine;
 pub mod mixer;
+#[cfg(feature = "online-stt")]
+pub mod online_stt;
 pub mod resample;
 #[cfg(feature = "ort-tts")]
 pub mod ort_tts;
