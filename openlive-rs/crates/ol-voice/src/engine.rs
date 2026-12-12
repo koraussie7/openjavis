@@ -13,8 +13,8 @@
 //! 1순위로 하되, 실제 오디오 드라이버는 호출측이 주입한다.
 //!
 //! sherpa 연동(feat "sherpa"):
-//! - TTS: sherpa_rs::tts::VitsTts — VITS 모델로 텍스트 → 오디오 샘플 → WAV 바이트
-//! - STT: sherpa_rs::whisper::WhisperRecognizer — Whisper로 오디오 샘플 → 텍스트
+//! - TTS: chobits_sherpa_rs::tts::VitsTts — VITS 모델로 텍스트 → 오디오 샘플 → WAV 바이트
+//! - STT: chobits_sherpa_rs::whisper::WhisperRecognizer — Whisper로 오디오 샘플 → 텍스트
 //! 모델 경로는 환경변수에서 주입. env 변수가 없으면 기존 스텁(빈 결과)으로 폴백.
 
 #[cfg(feature = "sherpa")]
@@ -391,7 +391,7 @@ pub fn engine_languages(catalog: &[VoiceFamily], engine_id: &str) -> Vec<String>
 #[cfg(feature = "sherpa")]
 mod sherpa_backend {
     use hound;
-    use sherpa_rs::{
+    use chobits_sherpa_rs::{
         tts::{VitsTts, VitsTtsConfig},
         whisper::{WhisperRecognizer, WhisperConfig},
     };

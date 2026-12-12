@@ -20,7 +20,7 @@
 use std::ffi::CString;
 use std::os::raw::c_char;
 
-use sherpa_rs_sys as sys;
+use chobits_sherpa_rs_sys as sys;
 
 /// online recognizer 설정.
 #[derive(Debug, Clone)]
@@ -120,7 +120,7 @@ impl OnlineRecognizer {
         let tok = c(cfg.tokens.clone())?;
         let lang = c(cfg.language.clone())?;
         // modeling_unit 은 모델이 학습한 단위(보통 "bpe"). 언어와 별개다.
-        let modeling_unit = c("".to_string())?;
+        let modeling_unit = c("cjkchar".to_string())?;
         let provider = c("cpu".to_string())?;
         let method = c("greedy_search".to_string())?;
         // ★ Nemotron/NeMo 계열은 **반드시** `nemo_transducer` 여야 한다.

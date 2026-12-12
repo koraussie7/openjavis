@@ -54,7 +54,7 @@ impl SileroConfig {
 
 /// Silero VAD 백엔드.
 pub struct SileroBackend {
-    vad: sherpa_rs::silero_vad::SileroVad,
+    vad: chobits_sherpa_rs::silero_vad::SileroVad,
     /// 연속 침묵 프레임 수(발화 종료 판정용).
     silence_frames: u32,
     was_speech: bool,
@@ -64,7 +64,7 @@ pub struct SileroBackend {
 impl SileroBackend {
     /// 설정으로부터 생성. 모델 로드 실패 시 `Err`.
     pub fn new(cfg: &SileroConfig) -> Result<Self, String> {
-        let sc = sherpa_rs::silero_vad::SileroVadConfig {
+        let sc = chobits_sherpa_rs::silero_vad::SileroVadConfig {
             model: cfg.model.clone(),
             min_silence_duration: cfg.min_silence_secs,
             min_speech_duration: cfg.min_speech_secs,
@@ -76,7 +76,7 @@ impl SileroBackend {
             num_threads: Some(1),
             debug: false,
         };
-        let vad = sherpa_rs::silero_vad::SileroVad::new(sc, 30.0)
+        let vad = chobits_sherpa_rs::silero_vad::SileroVad::new(sc, 30.0)
             .map_err(|e| format!("silero 초기화 실패: {e}"))?;
         // Silero 의 윈도우는 512 샘플(16kHz × 32ms) 고정.
         const FRAME_LEN: f32 = 512.0;
