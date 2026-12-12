@@ -1,0 +1,15 @@
+{
+  "path": "/connectors",
+  "method": "GET",
+  "status": 200,
+  "error": null,
+  "durationMs": 4,
+  "contentType": "application/json",
+  "body": "{\n  \"connectors\": [],\n  \"problems\": []\n}",
+  "meta": {
+    "expect": 200,
+    "masked": true,
+    "bytes": 31,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}

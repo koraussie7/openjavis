@@ -1,0 +1,15 @@
+{
+  "path": "/voice/addressee",
+  "method": "GET",
+  "status": 200,
+  "error": null,
+  "durationMs": 3,
+  "contentType": "application/json",
+  "body": "{\n  \"engine\": \"addressee-mpnet-multi-int8\",\n  \"head\": \"shipped\",\n  \"installed\": false,\n  \"log\": {\n    \"cap\": 5000,\n    \"count\": 0,\n    \"labelled\": 0\n  }\n}",
+  "meta": {
+    "expect": 200,
+    "masked": true,
+    "bytes": 116,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}

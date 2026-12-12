@@ -1,0 +1,101 @@
+{
+  "base": "http://<HOST>",
+  "count": 19,
+  "routes": [
+    {
+      "path": "/health",
+      "status": 200,
+      "file": "health.json"
+    },
+    {
+      "path": "/voice/engines",
+      "status": 200,
+      "file": "voice_engines.json"
+    },
+    {
+      "path": "/voice/model",
+      "status": 200,
+      "file": "voice_model.json"
+    },
+    {
+      "path": "/voice/profiles",
+      "status": 200,
+      "file": "voice_profiles.json"
+    },
+    {
+      "path": "/voice/perf",
+      "status": 200,
+      "file": "voice_perf.json"
+    },
+    {
+      "path": "/voice/addressee",
+      "status": 200,
+      "file": "voice_addressee.json"
+    },
+    {
+      "path": "/voice/voiceprint",
+      "status": 200,
+      "file": "voice_voiceprint.json"
+    },
+    {
+      "path": "/voice/jev/status",
+      "status": 200,
+      "file": "voice_jev_status.json"
+    },
+    {
+      "path": "/agents/models?agent=claude-code",
+      "status": 200,
+      "file": "agents_models__agent-claude-code.json"
+    },
+    {
+      "path": "/agents/sessions?agent=claude-code",
+      "status": 200,
+      "file": "agents_sessions__agent-claude-code.json"
+    },
+    {
+      "path": "/dictate/warm",
+      "status": 404,
+      "file": "dictate_warm.json"
+    },
+    {
+      "path": "/connectors",
+      "status": 200,
+      "file": "connectors.json"
+    },
+    {
+      "path": "/skills",
+      "status": 200,
+      "file": "skills.json"
+    },
+    {
+      "path": "/capabilities",
+      "status": 200,
+      "file": "capabilities.json"
+    },
+    {
+      "path": "/capabilities/on-demand",
+      "status": 404,
+      "file": "capabilities_on-demand.json"
+    },
+    {
+      "path": "/edits",
+      "status": 200,
+      "file": "edits.json"
+    },
+    {
+      "path": "/memory",
+      "status": 200,
+      "file": "memory.json"
+    },
+    {
+      "path": "/computer/permissions",
+      "status": 200,
+      "file": "computer_permissions.json"
+    },
+    {
+      "path": "/reminders",
+      "status": 200,
+      "file": "reminders.json"
+    }
+  ]
+}

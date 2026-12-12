@@ -1,0 +1,15 @@
+{
+  "path": "/edits",
+  "method": "GET",
+  "status": 200,
+  "error": null,
+  "durationMs": 3,
+  "contentType": "application/json",
+  "body": "{\n  \"items\": []\n}",
+  "meta": {
+    "expect": 200,
+    "masked": true,
+    "bytes": 12,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}

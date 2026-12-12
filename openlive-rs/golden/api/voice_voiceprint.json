@@ -1,0 +1,15 @@
+{
+  "path": "/voice/voiceprint",
+  "method": "GET",
+  "status": 200,
+  "error": null,
+  "durationMs": 5,
+  "contentType": "application/json",
+  "body": "{\n  \"engine\": \"speaker-campplus-zh-en\",\n  \"enrolled\": false,\n  \"installed\": false,\n  \"prints\": []\n}",
+  "meta": {
+    "expect": 200,
+    "masked": true,
+    "bytes": 82,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "path": "/voice/profiles",
+  "method": "GET",
+  "status": 200,
+  "error": null,
+  "durationMs": 2,
+  "contentType": "application/json",
+  "body": "[]",
+  "meta": {
+    "expect": 200,
+    "masked": false,
+    "bytes": 2,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}

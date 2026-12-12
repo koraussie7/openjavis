@@ -1,0 +1,15 @@
+{
+  "path": "/memory",
+  "method": "GET",
+  "status": 200,
+  "error": null,
+  "durationMs": 2,
+  "contentType": "application/json",
+  "body": "{\n  \"budget\": 2000,\n  \"max\": 300,\n  \"notes\": [],\n  \"used\": 0\n}",
+  "meta": {
+    "expect": 200,
+    "masked": true,
+    "bytes": 45,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}

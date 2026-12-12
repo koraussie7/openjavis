@@ -1,0 +1,15 @@
+{
+  "path": "/health",
+  "method": "GET",
+  "status": 200,
+  "error": null,
+  "durationMs": 82,
+  "contentType": "application/json",
+  "body": "{\n  \"ok\": true\n}",
+  "meta": {
+    "expect": 200,
+    "masked": true,
+    "bytes": 11,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}

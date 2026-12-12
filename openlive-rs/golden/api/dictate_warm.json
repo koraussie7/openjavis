@@ -1,0 +1,15 @@
+{
+  "path": "/dictate/warm",
+  "method": "GET",
+  "status": 404,
+  "error": null,
+  "durationMs": 3,
+  "contentType": "application/json",
+  "body": "404 Not Found",
+  "meta": {
+    "expect": 404,
+    "masked": false,
+    "bytes": 13,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}

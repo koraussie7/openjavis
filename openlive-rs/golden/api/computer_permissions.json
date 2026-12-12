@@ -1,0 +1,15 @@
+{
+  "path": "/computer/permissions",
+  "method": "GET",
+  "status": 200,
+  "error": null,
+  "durationMs": 2,
+  "contentType": "application/json",
+  "body": "{\n  \"available\": false,\n  \"grants\": []\n}",
+  "meta": {
+    "expect": 200,
+    "masked": true,
+    "bytes": 31,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}

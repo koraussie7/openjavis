@@ -1,0 +1,15 @@
+{
+  "path": "/voice/model",
+  "method": "GET",
+  "status": 200,
+  "error": null,
+  "durationMs": 15,
+  "contentType": "application/json",
+  "body": "{\n  \"diskBytes\": \"<NUMBER>\",\n  \"downloadBytes\": \"<NUMBER>\",\n  \"downloading\": false,\n  \"installed\": true\n}",
+  "meta": {
+    "expect": 200,
+    "masked": true,
+    "bytes": 86,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}

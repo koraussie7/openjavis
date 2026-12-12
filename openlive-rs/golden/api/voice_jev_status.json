@@ -1,0 +1,15 @@
+{
+  "path": "/voice/jev/status",
+  "method": "GET",
+  "status": 200,
+  "error": null,
+  "durationMs": 7,
+  "contentType": "application/json",
+  "body": "{\n  \"base\": \"http://127.0.0.1:8090\",\n  \"installed\": true,\n  \"language\": \"ko\",\n  \"running\": true\n}",
+  "meta": {
+    "expect": 200,
+    "masked": true,
+    "bytes": 80,
+    "capturedAt": "<TIMESTAMP>"
+  }
+}
